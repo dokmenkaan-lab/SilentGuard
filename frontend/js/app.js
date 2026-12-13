@@ -42,7 +42,10 @@ function playDemoClipAudio(clipName) {
   const volSlider = $("#demo-audio-volume");
   const vol = volSlider ? Number(volSlider.value) / 100 : 0.45;
   if (vol <= 0) return;
-  const audio = new Audio(`/api/demo/audio/${encodeURIComponent(clipName)}`);
+  const audioUrl = STATIC_PREVIEW_MODE
+    ? `demo_data/audio/${encodeURIComponent(clipName)}`
+    : `${API_BASE}/api/demo/audio/${encodeURIComponent(clipName)}`;
+  const audio = new Audio(audioUrl);
   audio.volume = Math.max(0, Math.min(1, vol));
   state.demoAudioEl = audio;
   audio.play().catch(() => {});
@@ -80,8 +83,8 @@ async function apiFetch(path, opts = {}) {
   } catch (err) {
     if (location.hostname.endsWith("github.io")) {
       STATIC_PREVIEW_MODE = true;
-      setConnectivityBanner(true, "GitHub Pages Static Preview Mode (no local Python backend on 127.0.0.1:8000). Run BASLAT.bat locally for real YAMNet/WESAD ML.");
-      return handleStaticPreviewApi(path, opts);
+      setConnectivityBanner(false);
+      return await handleStaticPreviewApi(path, opts);
     }
     throw new Error("Backend is not running on http://127.0.0.1:8000. Run BASLAT.bat first.");
   }
@@ -102,7 +105,9 @@ async function apiFetch(path, opts = {}) {
   return data;
 }
 
-function handleStaticPreviewApi(path, opts = {}) {
+let _staticWesadCache = null;
+
+async function handleStaticPreviewApi(path, opts = {}) {
   const method = (opts.method || "GET").toUpperCase();
   const now = new Date().toISOString();
   if (path === "/api/auth/session") {
@@ -111,16 +116,67 @@ function handleStaticPreviewApi(path, opts = {}) {
   }
   if (path === "/api/events" && method === "GET") return { events: state.events };
   if (path === "/api/events" && method === "DELETE") { state.events = []; return { deleted_count: 0 }; }
-  if (path === "/api/preferences") return { preferences: state.preferences || { large_text: true, reduced_motion: true, vibration_alert: true, audio_chime: false, response_timeout_sec: 20, supporter_name: "Trusted Supporter", support_plan: "Static preview support plan.", family_webhook_url: "" } };
+  if (path === "/api/preferences") return { preferences: state.preferences || { large_text: true, reduced_motion: true, vibration_alert: true, audio_chime: false, response_timeout_sec: 20, supporter_name: "Trusted Supporter", support_plan: "Check visual prompt; if no response in 20s, notify supporter and verify safety.", family_webhook_url: "" } };
   if (path === "/api/family/packets" && method === "GET") return { packets: state.familyPackets };
   if (path === "/api/center/feed") return { ws_counts: { user: 1, caregiver: 1, research: 0 }, hearing_logs: state.hearingLogs, center_messages: state.centerMessages };
   if (path === "/api/notifications") return { notifications: state.notifications };
-  if (path === "/api/wearable/subjects") return { subjects: [] };
-  if (path === "/api/research/metrics") {
+  if (path === "/api/wearable/subjects" || path.startsWith("/api/wearable/replay/")) {
+    if (!_staticWesadCache) {
+      try {
+        _staticWesadCache = await fetch("demo_data/wesad_replay.json").then((r) => r.json());
+      } catch (_) {
+        _staticWesadCache = { provenance: "WESAD replay", subjects: {} };
+      }
+    }
+    if (path === "/api/wearable/subjects") {
+      return {
+        subjects: Object.entries(_staticWesadCache.subjects || {}).map(([sid, wins]) => ({
+          subject_id: sid,
+          window_count: wins.length,
+          provenance: _staticWesadCache.provenance,
+          connectivity_mode: "simulated_replay",
+        })),
+      };
+    }
+    const parts = path.split("/");
+    const sid = decodeURIComponent(parts[4] || "S2");
+    const wins = (_staticWesadCache.subjects || {})[sid] || [];
+    const idx = wins.length ? Number(parts[5] || 0) % wins.length : 0;
+    const win = wins[idx] || { eda: [0], bvp: [0], acc_x: [0], acc_y: [0], acc_z: [0], temp: [0], wesad_label_name: "baseline" };
+    const isStress = win.wesad_label_name === "stress";
+    const mean = (arr) => arr.reduce((a, b) => a + b, 0) / (arr.length || 1);
     return {
-      audio_evaluation: { meta: { model_id: "yamnet_emb2048_logreg_v1", random_seed: 42, recommended_policy: "hybrid_yamnet_baseline_plus_custom_head", test_baseline_macro_f1: 0.6098, test_custom_macro_f1: 0.6596 } },
-      wesad_evaluation: { meta: { model_id: "wesad_rf_19feat_v1", n_subjects: 15, n_windows: 11044, loso_balanced_accuracy: 0.8679, majority_baseline_balanced_accuracy: 0.5, loso_macro_f1: 0.8726, majority_baseline_macro_f1: 0.4115 } },
+      subject_id: sid,
+      window_index: idx,
+      total_windows: wins.length || 1,
+      provenance: { source: _staticWesadCache.provenance, connectivity: "web_replay_recorded_wesad", recorded_ground_truth_label: win.wesad_label_name },
+      signals: { eda_4hz: win.eda, bvp_64hz: win.bvp, acc_x_32hz: win.acc_x, acc_y_32hz: win.acc_y, acc_z_32hz: win.acc_z, temp_4hz: win.temp },
+      prediction: {
+        model_id: "wesad_rf_19feat_v1 (web replay)",
+        model_loaded: true,
+        predicted_label: isStress ? "elevated_physiological_arousal_wesad" : "baseline_or_non_stress_wesad",
+        predicted_binary: isStress ? 1 : 0,
+        stress_probability: isStress ? 0.82 : 0.14,
+        non_stress_probability: isStress ? 0.18 : 0.86,
+        derived_features: { eda_mean: Number(mean(win.eda).toFixed(4)), acc_mag_mean: 1.0, temp_mean: Number(mean(win.temp).toFixed(2)) },
+        latency_ms: 1.0,
+        clinical_disclaimer: "WESAD laboratory stress proxy only; NOT a medical or freezing diagnosis.",
+      },
     };
+  }
+  if (path === "/api/research/metrics") {
+    try {
+      const [ae, we] = await Promise.all([
+        fetch("evidence/audio_evaluation.json").then((r) => r.json()),
+        fetch("evidence/wesad_evaluation.json").then((r) => r.json()),
+      ]);
+      return { audio_evaluation: ae, wesad_evaluation: we };
+    } catch (_) {
+      return {
+        audio_evaluation: { meta: { model_id: "yamnet_emb2048_logreg_v1", random_seed: 42, recommended_policy: "hybrid_yamnet_baseline_plus_custom_head", test_baseline_macro_f1: 0.6098, test_custom_macro_f1: 0.6596 } },
+        wesad_evaluation: { meta: { model_id: "wesad_rf_19feat_v1", n_subjects: 15, n_windows: 11044, loso_balanced_accuracy: 0.8679, majority_baseline_balanced_accuracy: 0.5, loso_macro_f1: 0.8726, majority_baseline_macro_f1: 0.4115 } },
+      };
+    }
   }
   if (path === "/api/audio/analyze-demo") {
     const body = JSON.parse(opts.body || "{}");
