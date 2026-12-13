@@ -94,6 +94,11 @@ class AudioAnalyzer:
                 },
             }
 
+        # Gentle gain normalization only for very quiet microphone/room recordings
+        peak = float(np.max(np.abs(waveform_16k)))
+        if 0.008 < peak < 0.15:
+            waveform_16k = np.clip(waveform_16k * (0.5 / peak), -1.0, 1.0).astype(np.float32)
+
         ym = self.yamnet.infer(waveform_16k)
         baseline_scores = ym["baseline_scores"]
         baseline_pred = max(baseline_scores, key=baseline_scores.get)
@@ -132,14 +137,14 @@ class AudioAnalyzer:
                 f"Acoustic evidence matches building fire/smoke alarm "
                 f"(YAMNet_fire={fire_base:.2f}, custom_fire={fire_custom:.2f})."
             )
-        elif siren_base >= 0.25 and generic_base < 0.60 and fire_base < 0.05:
+        elif siren_base >= 0.25 and (siren_base > generic_base or generic_base < 0.60) and fire_base < 0.05 and fire_custom < 0.50:
             final_class = "emergency_siren"
             status = "external_siren_detected"
             uncertainty = "non_building_siren"
             should_trigger = False
             severity = "info"
             rationale = "Detected emergency vehicle siren rather than a building fire/smoke alarm."
-        elif (generic_base >= 0.60 and (siren_base >= 0.20 or fire_base >= 0.03)) or generic_base >= 0.75:
+        elif generic_base >= 0.75 and (siren_base >= 0.25 or fire_base >= 0.03):
             final_class = "uncertain_warning"
             status = "uncertain_warning"
             uncertainty = "high_intensity_alarm_pattern"

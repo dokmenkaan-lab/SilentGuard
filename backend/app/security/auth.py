@@ -1,22 +1,47 @@
-"""Token-based role authentication and authorization for SilentGuard."""
+"""Token-based role authentication, constant-time checks, and sliding-window rate limiting."""
 from __future__ import annotations
 
-from fastapi import Depends, Header, HTTPException, Query, status
+import hmac
+import time
+from collections import defaultdict, deque
+from fastapi import Depends, Header, HTTPException, Query, Request, status
 from backend.app.core.config import Settings, get_settings
+
+_RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
 
 
 def resolve_role(token: str | None, settings: Settings) -> str | None:
-    """Map a non-empty token to its authorized role, or return None if invalid/blank."""
+    """Map a non-empty token to its authorized role using constant-time comparison."""
     if not token or not token.strip():
         return None
     t = token.strip()
-    if settings.user_token and t == settings.user_token:
+    if settings.user_token and hmac.compare_digest(t, settings.user_token):
         return "user"
-    if settings.caregiver_token and t == settings.caregiver_token:
+    if settings.caregiver_token and hmac.compare_digest(t, settings.caregiver_token):
         return "caregiver"
-    if settings.research_token and t == settings.research_token:
+    if settings.research_token and hmac.compare_digest(t, settings.research_token):
         return "research"
     return None
+
+
+def rate_limit(bucket_name: str, max_calls: int = 120, window_sec: float = 60.0):
+    """Lightweight sliding-window rate limiter dependency (never logs secrets)."""
+
+    def _limiter(request: Request) -> None:
+        client_ip = request.client.host if request.client else "unknown"
+        key = f"{bucket_name}:{client_ip}"
+        now = time.monotonic()
+        dq = _RATE_BUCKETS[key]
+        while dq and (now - dq[0]) > window_sec:
+            dq.popleft()
+        if len(dq) >= max_calls:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Rate limit exceeded; please wait before retrying.",
+            )
+        dq.append(now)
+
+    return _limiter
 
 
 def get_current_role(

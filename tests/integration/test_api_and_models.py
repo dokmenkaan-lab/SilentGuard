@@ -142,3 +142,16 @@ def test_real_audio_and_wesad_inference_and_health(client):
     assert auto_res.json()["family_notified"] is True
     pkts = client.get("/api/family/packets", headers=cg_hdr).json()["packets"]
     assert any("AUTO-ALERT" in p["note"] for p in pkts)
+
+    # Notification ledger honestly records failed in_app_ws when no caregiver WS is connected
+    ev_id2 = auto_res.json()["event"]["id"]
+    client.post(f"/api/events/{ev_id2}/help", headers=user_hdr)
+    notifs = client.get("/api/notifications", headers=user_hdr).json()["notifications"]
+    assert any(n["event_id"] == ev_id2 and n["status"] == "failed" for n in notifs)
+
+    # Biometric WESAD replay never creates an emergency event on its own
+    before_events = len(client.get("/api/events", headers=user_hdr).json()["events"])
+    for idx in range(5):
+        client.get(f"/api/wearable/replay/S2/{idx}", headers=user_hdr)
+    after_events = len(client.get("/api/events", headers=user_hdr).json()["events"])
+    assert after_events == before_events

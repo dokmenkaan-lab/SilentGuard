@@ -31,6 +31,36 @@ body {
 
 body.large-text { font-size: 18px; }
 
+body.high-contrast {
+  --bg: #000000;
+  --surface: #0a0a0a;
+  --text: #ffffff;
+  --muted: #e2e8f0;
+  --border: #f8fafc;
+  --focus-ring: 4px solid #facc15;
+}
+body.high-contrast .card,
+body.high-contrast .results-box,
+body.high-contrast .support-plan-box {
+  background: #0a0a0a;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+}
+body.high-contrast .btn-outline {
+  background: #000000;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+}
+body.high-contrast .lead { color: #f8fafc; }
+
+.offline-banner {
+  background: #991b1b;
+  color: #ffffff;
+  padding: 0.6rem 1rem;
+  text-align: center;
+  font-weight: 700;
+}
+
 :focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;

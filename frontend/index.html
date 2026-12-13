@@ -33,9 +33,14 @@
       <div class="session-pill" id="session-pill" aria-live="polite">
         <span class="status-dot offline" id="ws-dot" aria-hidden="true"></span>
         <span id="session-status-text">Signed out</span>
+        <button id="btn-high-contrast" class="btn btn-secondary" type="button" style="min-height:32px; padding:0.2rem 0.55rem; font-size:0.78rem;" aria-pressed="false">High Contrast</button>
       </div>
     </div>
   </header>
+
+  <div id="connectivity-banner" class="offline-banner" role="alert" hidden>
+    Offline / Server Disconnected: Emergency notifications cannot be delivered until connection is restored. Actions will be queued locally.
+  </div>
 
   <div class="prototype-banner" role="note">
     <strong>Prototype Disclaimer:</strong> SilentGuard is a research &amp; hackathon prototype, NOT a certified life-safety or medical device. Acoustic predictions are probabilistic; absence of detection or normal biometrics is never proof of safety.
@@ -225,6 +230,11 @@
         <h3 style="margin-top:1.25rem;">Received Family Data Packets</h3>
         <div id="caregiver-packets-list" class="stack" aria-live="polite">
           <div class="card empty-state">No family data packets received yet.</div>
+        </div>
+
+        <h3 style="margin-top:1.25rem;">Notification Delivery Ledger</h3>
+        <div id="notifications-ledger-list" class="stack" aria-live="polite">
+          <p class="muted">No notification attempts recorded yet.</p>
         </div>
       </section>
 

@@ -117,22 +117,29 @@ class EventEngine:
             extra_fields={"supporter_notified_at": utc_now_iso()},
         )
 
-    def confirm_supporter_receipt(self, event_id: str, actor_role: str = "caregiver") -> dict:
+    def confirm_supporter_receipt(self, event_id: str, actor_role: str = "caregiver", supporter_name: str = "Trusted Supporter") -> dict:
         ev = self._must_get(event_id)
-        if ev["state"] == "supporter_receipt_confirmed":
-            return ev  # Idempotent
         if ev["state"] in ("user_reported_safe", "resolved"):
             raise InvalidTransitionError(f"Event already '{ev['state']}'.")
-        if ev["state"] not in ("supporter_notified", "response_overdue", "help_requested"):
+        if ev["state"] not in ("supporter_notified", "response_overdue", "help_requested", "supporter_receipt_confirmed"):
             raise InvalidTransitionError(f"Supporter cannot confirm receipt from state '{ev['state']}'.")
-        return self.db.update_event_state(
+        self.db.add_supporter_receipt(event_id, supporter_name=supporter_name, actor_role=actor_role)
+        self.db.acknowledge_notifications_for_event(event_id)
+        if ev["state"] == "supporter_receipt_confirmed":
+            # Concurrent/multiple supporter response: record receipt & return updated event
+            updated = self.db.get_event(event_id)
+            updated["supporter_receipts"] = self.db.list_supporter_receipts(event_id)
+            return updated
+        updated = self.db.update_event_state(
             event_id,
             from_state=ev["state"],
             to_state="supporter_receipt_confirmed",
             actor_role=actor_role,
-            note="Trusted supporter confirmed receipt of alert (note: receipt is NOT user safety).",
+            note=f"Trusted supporter ({supporter_name}) confirmed receipt of alert (receipt is NOT user safety).",
             extra_fields={"supporter_receipt_at": utc_now_iso()},
         )
+        updated["supporter_receipts"] = self.db.list_supporter_receipts(event_id)
+        return updated
 
     def report_safe(self, event_id: str, actor_role: str = "user") -> dict:
         ev = self._must_get(event_id)

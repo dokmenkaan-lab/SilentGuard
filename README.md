@@ -50,7 +50,8 @@ Then open `http://127.0.0.1:8000`. Run tests anytime via `.\SISTEM_TESTI.bat`.
 SilentGuard is a **hackathon & research prototype**, NOT a certified life-safety or medical device. Acoustic predictions are probabilistic; absence of detection or normal biometrics is never proof of safety. Biometrics never suppress acoustic alerts and never auto-mark a user safe.
 
 ## Documentation Index
-- [Competition Rules](docs/COMPETITION_RULES.md) · [Research & Prior Art](docs/RESEARCH.md) · [Claim-to-Evidence](docs/CLAIM_EVIDENCE.md) · [Search Log](docs/SEARCH_LOG.md)
+- [Engineering Audit](docs/ENGINEERING_AUDIT.md) · [Final Engineering Report](docs/FINAL_ENGINEERING_REPORT.md) · [AI Reliability](docs/AI_RELIABILITY.md)
+- [Reliability & Failure Modes](docs/RELIABILITY_AND_FAILURE_MODES.md) · [Accessibility Audit](docs/ACCESSIBILITY_AUDIT.md) · [Security & Privacy](docs/SECURITY_AND_PRIVACY.md)
+- [Demo Scenarios](docs/DEMO_SCENARIOS.md) · [Competition Rules](docs/COMPETITION_RULES.md) · [Research & Prior Art](docs/RESEARCH.md) · [Claim-to-Evidence](docs/CLAIM_EVIDENCE.md)
 - [Architecture](docs/ARCHITECTURE.md) · [Datasets](docs/DATASETS.md) · [Model Training](docs/MODEL_TRAINING.md) · [Model Evaluation](docs/MODEL_EVALUATION.md)
-- [Test Results](docs/TEST_RESULTS.md) · [Limitations](docs/LIMITATIONS.md) · [Security](docs/SECURITY.md) · [Distribution Report](docs/DISTRIBUTION_REPORT.md)
-- [Contributions](docs/CONTRIBUTIONS.md) · [AI Usage](docs/AI_USAGE.md) · [Demo Script](docs/DEMO_SCRIPT.md) · [Submission](docs/SUBMISSION.md)
+- [Test Results](docs/TEST_RESULTS.md) · [Limitations](docs/LIMITATIONS.md) · [Distribution Report](docs/DISTRIBUTION_REPORT.md) · [AI Usage](docs/AI_USAGE.md)

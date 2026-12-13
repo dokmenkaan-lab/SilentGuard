@@ -107,6 +107,27 @@ class Database:
                     sender_role TEXT NOT NULL,
                     message TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS notifications (
+                    id TEXT PRIMARY KEY,
+                    event_id TEXT,
+                    channel TEXT NOT NULL,
+                    recipient TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS supporter_receipts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_id TEXT NOT NULL,
+                    supporter_name TEXT NOT NULL,
+                    actor_role TEXT NOT NULL,
+                    confirmed_at TEXT NOT NULL,
+                    FOREIGN KEY(event_id) REFERENCES events(id) ON DELETE CASCADE
+                );
                 """
             )
             cur = conn.execute("SELECT COUNT(*) FROM preferences WHERE id = 1")
@@ -394,3 +415,66 @@ class Database:
             cnt = int(conn.execute("SELECT COUNT(*) FROM hearing_logs").fetchone()[0])
             conn.execute("DELETE FROM hearing_logs")
             return cnt
+
+    def create_notification(self, notif_id: str, event_id: str | None, channel: str, recipient: str, status: str = "queued") -> dict:
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO notifications (id, event_id, channel, recipient, status, attempts, last_error, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, 0, '', ?, ?)
+                """,
+                (notif_id, event_id, channel, recipient, status, now, now),
+            )
+            row = conn.execute("SELECT * FROM notifications WHERE id = ?", (notif_id,)).fetchone()
+        return dict(row)
+
+    def update_notification_status(self, notif_id: str, status: str, attempts: int | None = None, last_error: str = "") -> dict | None:
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            if attempts is not None:
+                conn.execute(
+                    "UPDATE notifications SET status = ?, attempts = ?, last_error = ?, updated_at = ? WHERE id = ?",
+                    (status, attempts, last_error[:300], now, notif_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE notifications SET status = ?, last_error = ?, updated_at = ? WHERE id = ?",
+                    (status, last_error[:300], now, notif_id),
+                )
+            row = conn.execute("SELECT * FROM notifications WHERE id = ?", (notif_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list_notifications(self, limit: int = 40) -> list[dict]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT * FROM notifications ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def acknowledge_notifications_for_event(self, event_id: str) -> None:
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE notifications SET status = 'acknowledged', updated_at = ? WHERE event_id = ? AND status IN ('queued', 'sent', 'delivered')",
+                (now, event_id),
+            )
+
+    def add_supporter_receipt(self, event_id: str, supporter_name: str, actor_role: str) -> list[dict]:
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "INSERT INTO supporter_receipts (event_id, supporter_name, actor_role, confirmed_at) VALUES (?, ?, ?, ?)",
+                (event_id, supporter_name[:100], actor_role, now),
+            )
+            rows = conn.execute(
+                "SELECT * FROM supporter_receipts WHERE event_id = ? ORDER BY id ASC",
+                (event_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def list_supporter_receipts(self, event_id: str) -> list[dict]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM supporter_receipts WHERE event_id = ? ORDER BY id ASC",
+                (event_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]

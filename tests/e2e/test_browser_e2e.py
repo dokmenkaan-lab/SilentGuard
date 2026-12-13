@@ -143,6 +143,21 @@ def test_two_session_closed_loop_and_accessibility(live_server):
         page_cg.click("#btn-family-send-msg")
         page_user.wait_for_function("document.querySelector('#center-messages-list').textContent.includes('stay safe')")
 
+        # Accessibility & High Contrast checks
+        assert page_user.locator("a.skip-link").count() == 1
+        assert page_user.locator("main#main-content").count() == 1
+        assert page_user.locator("[aria-live]").count() >= 4
+        page_user.click("#btn-high-contrast")
+        assert "high-contrast" in (page_user.get_attribute("body", "class") or "")
+        assert page_user.get_attribute("#btn-high-contrast", "aria-pressed") == "true"
+
+        # Offline resilience check
+        ctx_user.set_offline(True)
+        page_user.evaluate("window.dispatchEvent(new Event('offline'))")
+        page_user.wait_for_function("!document.querySelector('#connectivity-banner').hidden")
+        ctx_user.set_offline(False)
+        page_user.evaluate("window.dispatchEvent(new Event('online'))")
+
         # Mobile viewport check (no horizontal overflow)
         page_user.set_viewport_size({"width": 390, "height": 844})
         page_user.click('[data-view="user"]')

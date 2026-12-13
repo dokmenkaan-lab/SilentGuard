@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from backend.app.audio.preprocessing import AudioValidationError
 from backend.app.decision.state_machine import InvalidTransitionError
 from backend.app.notifications.webhook import is_valid_webhook_url, send_webhook_notification
-from backend.app.security.auth import get_current_role, require_roles, resolve_role
+from backend.app.security.auth import get_current_role, rate_limit, require_roles, resolve_role
 
 router = APIRouter()
 
@@ -74,6 +74,34 @@ async def health(ws_hub=None):
 def build_api_router(app_ctx) -> APIRouter:
     api = APIRouter()
 
+    async def _dispatch_supporter_notifications(event: dict, title: str, message: str) -> dict:
+        prefs = app_ctx.db.get_preferences()
+        supporter_name = prefs.get("supporter_name", "Trusted Supporter")
+        ws_online = app_ctx.ws_hub.connection_counts().get("caregiver", 0) > 0
+
+        ws_notif_id = f"ntf_{uuid.uuid4().hex[:10]}"
+        app_ctx.db.create_notification(ws_notif_id, event["id"], "in_app_ws", supporter_name, status="queued")
+        await app_ctx.ws_hub.broadcast({"type": "supporter_notified", "event": event})
+        app_ctx.db.update_notification_status(
+            ws_notif_id,
+            status="delivered" if ws_online else "failed",
+            attempts=1,
+            last_error="" if ws_online else "No caregiver WebSocket session connected",
+        )
+
+        wh_url = prefs.get("family_webhook_url", "")
+        wh_res = {"configured": False, "status": "not_configured"}
+        if wh_url:
+            wh_notif_id = f"ntf_{uuid.uuid4().hex[:10]}"
+            app_ctx.db.create_notification(wh_notif_id, event["id"], "webhook", wh_url[:80], status="queued")
+            wh_res = await send_webhook_notification(wh_url, title=title, message=message)
+            app_ctx.db.update_notification_status(
+                wh_notif_id,
+                status="sent" if wh_res.get("ok") else "failed",
+                attempts=wh_res.get("attempts", 1),
+                last_error=wh_res.get("error", ""),
+            )
+        return {"ws_delivered": ws_online, "webhook": wh_res}
     @api.get("/health")
     async def health_check():
         return {
@@ -87,7 +115,10 @@ def build_api_router(app_ctx) -> APIRouter:
         }
 
     @api.get("/api/auth/session")
-    async def check_session(role: str = Depends(get_current_role)):
+    async def check_session(
+        _rl: None = Depends(rate_limit("auth_session", max_calls=120, window_sec=60.0)),
+        role: str = Depends(get_current_role),
+    ):
         return {"authenticated": True, "role": role}
 
     @api.get("/api/demo/clips")
@@ -254,25 +285,31 @@ def build_api_router(app_ctx) -> APIRouter:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except InvalidTransitionError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        await app_ctx.ws_hub.broadcast({"type": "supporter_notified", "event": ev})
-        prefs = app_ctx.db.get_preferences()
-        webhook_res = await send_webhook_notification(
-            prefs.get("family_webhook_url", ""),
+        dispatch = await _dispatch_supporter_notifications(
+            ev,
             title="SilentGuard Help Requested",
             message=f"Event {ev['id']} ({ev['audio_class']}): User requested help.",
         )
-        return {"event": ev, "webhook": webhook_res}
+        return {"event": ev, "webhook": dispatch["webhook"], "delivery": dispatch}
 
     @api.post("/api/events/{event_id}/caregiver-receipt")
-    async def caregiver_receipt(event_id: str, role: str = Depends(require_roles("caregiver"))):
+    async def caregiver_receipt(
+        event_id: str,
+        supporter_name: str = Query(default="Trusted Supporter", max_length=100),
+        role: str = Depends(require_roles("caregiver")),
+    ):
         try:
-            ev = app_ctx.event_engine.confirm_supporter_receipt(event_id, actor_role=role)
+            ev = app_ctx.event_engine.confirm_supporter_receipt(event_id, actor_role=role, supporter_name=supporter_name)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except InvalidTransitionError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         await app_ctx.ws_hub.broadcast({"type": "event_updated", "event": ev})
         return {"event": ev}
+
+    @api.get("/api/notifications")
+    async def list_notifications(role: str = Depends(require_roles("user", "caregiver", "research"))):
+        return {"notifications": app_ctx.db.list_notifications()}
 
     @api.post("/api/events/{event_id}/safe")
     async def report_safe(event_id: str, role: str = Depends(require_roles("user", "research"))):

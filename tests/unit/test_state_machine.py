@@ -79,3 +79,54 @@ def test_timeout_escalation_and_restart_persistence(tmp_path):
     states = [t["to_state"] for t in escalated[0]["transitions"]]
     assert "response_overdue" in states
     assert "supporter_notified" in states
+
+
+def test_multiple_supporters_and_supporter_non_response(tmp_path):
+    db = Database(tmp_path / "multi.db")
+    engine = EventEngine(db, default_timeout_sec=20, cooldown_sec=0)
+    ev, _ = engine.create_or_dedup_event(_sample_audio_result())
+    ev = engine.request_help(ev["id"], actor_role="user")
+    assert ev["state"] == "supporter_notified"
+    # Supporter non-response never auto-marks safe
+    assert ev["user_safe_at"] is None
+
+    # Multiple supporters confirm receipt concurrently/sequentially
+    ev1 = engine.confirm_supporter_receipt(ev["id"], actor_role="caregiver", supporter_name="Mother")
+    ev2 = engine.confirm_supporter_receipt(ev["id"], actor_role="caregiver", supporter_name="Father")
+    assert len(ev2["supporter_receipts"]) == 2
+    assert [r["supporter_name"] for r in ev2["supporter_receipts"]] == ["Mother", "Father"]
+    assert ev2["user_safe_at"] is None
+
+
+def test_notification_ledger_and_ssrf_protection(tmp_path):
+    from backend.app.notifications.webhook import is_valid_webhook_url
+
+    assert is_valid_webhook_url("https://ntfy.sh/test-topic") is True
+    assert is_valid_webhook_url("http://ntfy.sh/test-topic") is False
+    assert is_valid_webhook_url("https://127.0.0.1/hook") is False
+    assert is_valid_webhook_url("https://localhost/hook") is False
+    assert is_valid_webhook_url("https://192.168.1.10/hook") is False
+
+    db = Database(tmp_path / "notif.db")
+    n = db.create_notification("ntf_1", "evt_1", "in_app_ws", "Supporter", status="queued")
+    assert n["status"] == "queued"
+    n2 = db.update_notification_status("ntf_1", status="failed", attempts=1, last_error="Offline")
+    assert n2["status"] == "failed"
+    assert n2["attempts"] == 1
+    db.acknowledge_notifications_for_event("evt_1")
+    # Failed notification stays failed until re-sent; delivered/sent becomes acknowledged
+    db.create_notification("ntf_2", "evt_1", "in_app_ws", "Supporter", status="delivered")
+    db.acknowledge_notifications_for_event("evt_1")
+    all_n = {x["id"]: x for x in db.list_notifications()}
+    assert all_n["ntf_2"]["status"] == "acknowledged"
+    assert all_n["ntf_1"]["status"] == "failed"
+
+
+def test_database_error_propagates_cleanly(tmp_path):
+    import sqlite3
+    db = Database(tmp_path / "err.db")
+    # Corrupt / missing table simulation
+    with db._connect() as conn:
+        conn.execute("DROP TABLE events")
+    with pytest.raises(sqlite3.OperationalError):
+        db.list_events()

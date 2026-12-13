@@ -27,6 +27,11 @@ const state = {
   hearingLogs: [],
   centerMessages: [],
   wsCounts: { user: 0, caregiver: 0, research: 0 },
+  manualDisconnect: false,
+  reconnectAttempt: 0,
+  reconnectTimer: null,
+  pendingActions: [],
+  notifications: [],
 };
 
 function playDemoClipAudio(clipName) {
@@ -98,6 +103,7 @@ async function connectSession(token) {
     $("#auth-feedback").textContent = "Blank tokens are rejected. Enter a valid token or choose a local demo role.";
     return;
   }
+  state.manualDisconnect = false;
   state.token = token.trim();
   try {
     const info = await apiFetch("/api/auth/session");
@@ -118,6 +124,8 @@ async function connectSession(token) {
 }
 
 function disconnectSession() {
+  state.manualDisconnect = true;
+  clearTimeout(state.reconnectTimer);
   if (state.ws) {
     state.ws.close();
     state.ws = null;
@@ -133,17 +141,48 @@ function disconnectSession() {
   renderAll();
 }
 
+function setConnectivityBanner(isOffline, msg = "") {
+  const banner = $("#connectivity-banner");
+  if (!banner) return;
+  banner.hidden = !isOffline;
+  if (msg) banner.textContent = msg;
+}
+
+async function flushPendingActions() {
+  if (!state.token || !navigator.onLine || !state.pendingActions.length) return;
+  const queue = [...state.pendingActions];
+  state.pendingActions = [];
+  for (const act of queue) {
+    try {
+      await apiFetch(act.path, { method: "POST" });
+    } catch (_) {
+      state.pendingActions.push(act);
+    }
+  }
+  await refreshEventsAndPrefs();
+}
+
 function connectWebSocket() {
+  clearTimeout(state.reconnectTimer);
   if (state.ws) state.ws.close();
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(`${proto}//${location.host}/ws?token=${encodeURIComponent(state.token)}`);
   state.ws = ws;
 
   ws.onopen = () => {
+    state.reconnectAttempt = 0;
     $("#ws-dot").className = "status-dot online";
+    setConnectivityBanner(!navigator.onLine);
+    flushPendingActions();
   };
   ws.onclose = () => {
     $("#ws-dot").className = "status-dot offline";
+    if (!state.manualDisconnect && state.token) {
+      const delayMs = Math.min(15000, 1000 * (2 ** state.reconnectAttempt));
+      state.reconnectAttempt += 1;
+      setConnectivityBanner(true, `Connection lost. Reconnecting in ${Math.round(delayMs / 1000)}s... Emergency notifications cannot be delivered while offline.`);
+      state.reconnectTimer = setTimeout(connectWebSocket, delayMs);
+    }
   };
   ws.onmessage = (msg) => {
     const payload = JSON.parse(msg.data);
@@ -204,11 +243,12 @@ function upsertEvent(ev) {
 async function refreshEventsAndPrefs() {
   if (!state.token) return;
   try {
-    const [evData, prefData, pktData, feedData] = await Promise.all([
+    const [evData, prefData, pktData, feedData, notifData] = await Promise.all([
       apiFetch("/api/events"),
       apiFetch("/api/preferences"),
       apiFetch("/api/family/packets"),
       apiFetch("/api/center/feed"),
+      apiFetch("/api/notifications"),
     ]);
     state.events = evData.events || [];
     state.preferences = prefData.preferences;
@@ -216,6 +256,7 @@ async function refreshEventsAndPrefs() {
     state.hearingLogs = feedData.hearing_logs || [];
     state.centerMessages = feedData.center_messages || [];
     state.wsCounts = feedData.ws_counts || state.wsCounts;
+    state.notifications = notifData.notifications || [];
     applyPreferences();
     renderAll();
   } catch (err) {
@@ -469,6 +510,19 @@ function renderCaregiverDashboard() {
       });
     }
   }
+
+  const notifEl = $("#notifications-ledger-list");
+  if (notifEl) {
+    notifEl.innerHTML = state.notifications.length
+      ? state.notifications.slice(0, 12).map((n) => `
+          <div class="results-box">
+            <strong>${esc(n.channel)}</strong> &rarr; ${esc(n.recipient)}
+            <span class="status-badge ${n.status === "acknowledged" || n.status === "delivered" ? "safe" : n.status === "failed" ? "high" : "medium"}">${esc(n.status)}</span>
+            <div class="muted">Event: ${esc(n.event_id || "-")} · Attempts: ${n.attempts}${n.last_error ? ` · ${esc(n.last_error)}` : ""} · ${esc(n.updated_at)}</div>
+          </div>
+        `).join("")
+      : `<p class="muted">No notification attempts recorded yet.</p>`;
+  }
 }
 
 function buildFamilySummaryText() {
@@ -707,21 +761,36 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.addEventListener("click", () => connectSession(DEMO_TOKENS[btn.dataset.demoRole]))
   );
 
-  // User actions
-  $("#btn-ack").addEventListener("click", async () => {
+  // User actions (with offline queue fallback)
+  async function sendUserEventAction(action) {
     if (!state.activeEvent) return;
-    await apiFetch(`/api/events/${state.activeEvent.id}/ack`, { method: "POST" });
-    await refreshEventsAndPrefs();
+    const path = `/api/events/${state.activeEvent.id}/${action}`;
+    if (!navigator.onLine) {
+      state.pendingActions.push({ path });
+      setConnectivityBanner(true, `Offline: '${action}' queued locally and will sync when connection returns.`);
+      return;
+    }
+    try {
+      await apiFetch(path, { method: "POST" });
+      await refreshEventsAndPrefs();
+    } catch (err) {
+      state.pendingActions.push({ path });
+      setConnectivityBanner(true, `Network error (${err.message}): '${action}' queued locally for retry.`);
+    }
+  }
+  $("#btn-ack").addEventListener("click", () => sendUserEventAction("ack"));
+  $("#btn-help").addEventListener("click", () => sendUserEventAction("help"));
+  $("#btn-safe").addEventListener("click", () => sendUserEventAction("safe"));
+
+  // High contrast & browser online/offline listeners
+  $("#btn-high-contrast")?.addEventListener("click", () => {
+    const active = document.body.classList.toggle("high-contrast");
+    $("#btn-high-contrast").setAttribute("aria-pressed", active ? "true" : "false");
   });
-  $("#btn-help").addEventListener("click", async () => {
-    if (!state.activeEvent) return;
-    await apiFetch(`/api/events/${state.activeEvent.id}/help`, { method: "POST" });
-    await refreshEventsAndPrefs();
-  });
-  $("#btn-safe").addEventListener("click", async () => {
-    if (!state.activeEvent) return;
-    await apiFetch(`/api/events/${state.activeEvent.id}/safe`, { method: "POST" });
-    await refreshEventsAndPrefs();
+  window.addEventListener("offline", () => setConnectivityBanner(true));
+  window.addEventListener("online", () => {
+    setConnectivityBanner(false);
+    flushPendingActions();
   });
 
   // Demo triggers
