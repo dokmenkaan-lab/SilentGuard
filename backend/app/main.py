@@ -117,6 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "http://localhost:5500",
             "http://127.0.0.1:3000",
             "http://localhost:3000",
+            "https://dokmenkaan-lab.github.io",
         ],
         allow_credentials=True,
         allow_methods=["*"],

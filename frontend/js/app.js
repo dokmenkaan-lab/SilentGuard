@@ -59,18 +59,32 @@ function stopDemoClipAudio() {
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
-let API_BASE = location.protocol.startsWith("http") && location.port === "8000" ? "" : (location.protocol.startsWith("http") ? "" : "http://127.0.0.1:8000");
+let API_BASE = location.protocol.startsWith("http") && location.port === "8000" ? "" : (location.hostname.endsWith("github.io") ? "http://127.0.0.1:8000" : (location.protocol.startsWith("http") ? "" : "http://127.0.0.1:8000"));
+let STATIC_PREVIEW_MODE = false;
 
 function esc(str) {
   return String(str ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
 async function apiFetch(path, opts = {}) {
+  if (STATIC_PREVIEW_MODE) {
+    return handleStaticPreviewApi(path, opts);
+  }
   const headers = new Headers(opts.headers || {});
   if (state.token) {
     headers.set("Authorization", `Bearer ${state.token}`);
   }
-  let resp = await fetch(`${API_BASE}${path}`, { ...opts, headers });
+  let resp;
+  try {
+    resp = await fetch(`${API_BASE}${path}`, { ...opts, headers });
+  } catch (err) {
+    if (location.hostname.endsWith("github.io")) {
+      STATIC_PREVIEW_MODE = true;
+      setConnectivityBanner(true, "GitHub Pages Static Preview Mode (no local Python backend on 127.0.0.1:8000). Run BASLAT.bat locally for real YAMNet/WESAD ML.");
+      return handleStaticPreviewApi(path, opts);
+    }
+    throw new Error("Backend is not running on http://127.0.0.1:8000. Run BASLAT.bat first.");
+  }
   // If opened via VS Code Live Server (e.g. :5500), static server returns 404/405 for /api/* -> auto-target FastAPI :8000
   if ((resp.status === 404 || resp.status === 405) && API_BASE === "" && path.startsWith("/api/")) {
     try {
@@ -86,6 +100,70 @@ async function apiFetch(path, opts = {}) {
     throw new Error(data.detail || `HTTP ${resp.status}`);
   }
   return data;
+}
+
+function handleStaticPreviewApi(path, opts = {}) {
+  const method = (opts.method || "GET").toUpperCase();
+  const now = new Date().toISOString();
+  if (path === "/api/auth/session") {
+    const role = Object.keys(DEMO_TOKENS).find((k) => DEMO_TOKENS[k] === state.token) || "user";
+    return { authenticated: true, role };
+  }
+  if (path === "/api/events" && method === "GET") return { events: state.events };
+  if (path === "/api/events" && method === "DELETE") { state.events = []; return { deleted_count: 0 }; }
+  if (path === "/api/preferences") return { preferences: state.preferences || { large_text: true, reduced_motion: true, vibration_alert: true, audio_chime: false, response_timeout_sec: 20, supporter_name: "Trusted Supporter", support_plan: "Static preview support plan.", family_webhook_url: "" } };
+  if (path === "/api/family/packets" && method === "GET") return { packets: state.familyPackets };
+  if (path === "/api/center/feed") return { ws_counts: { user: 1, caregiver: 1, research: 0 }, hearing_logs: state.hearingLogs, center_messages: state.centerMessages };
+  if (path === "/api/notifications") return { notifications: state.notifications };
+  if (path === "/api/wearable/subjects") return { subjects: [] };
+  if (path === "/api/research/metrics") {
+    return {
+      audio_evaluation: { meta: { model_id: "yamnet_emb2048_logreg_v1", random_seed: 42, recommended_policy: "hybrid_yamnet_baseline_plus_custom_head", test_baseline_macro_f1: 0.6098, test_custom_macro_f1: 0.6596 } },
+      wesad_evaluation: { meta: { model_id: "wesad_rf_19feat_v1", n_subjects: 15, n_windows: 11044, loso_balanced_accuracy: 0.8679, majority_baseline_balanced_accuracy: 0.5, loso_macro_f1: 0.8726, majority_baseline_macro_f1: 0.4115 } },
+    };
+  }
+  if (path === "/api/audio/analyze-demo") {
+    const body = JSON.parse(opts.body || "{}");
+    const isFire = body.clip_name?.includes("fire");
+    const ev = isFire ? {
+      id: `evt_preview_${Date.now().toString().slice(-4)}`,
+      created_at: now,
+      updated_at: now,
+      deadline_at: new Date(Date.now() + 20000).toISOString(),
+      state: "awaiting_response",
+      severity: "high",
+      audio_class: "building_fire_alarm",
+      audio_rationale: "GitHub Pages UI preview (run BASLAT.bat locally for real YAMNet inference).",
+      location_source: body.location?.source || "unavailable",
+      transitions: [{ to_state: "awaiting_response", actor_role: "system", note: "Preview event created", created_at: now }],
+    } : null;
+    if (ev) state.events.unshift(ev);
+    return { clip_name: body.clip_name, analysis: { audio_meta: { duration_sec: 4.0, rms: 0.05 }, baseline: { scores: { building_fire_alarm: isFire ? 0.7 : 0.01, emergency_siren: 0.05, generic_alarm_beep: 0.1, environmental_other: 0.15 }, latency_ms: 0 }, custom_head: { model_id: "preview_mode", probabilities: null, latency_ms: 0 }, decision: { final_class: isFire ? "building_fire_alarm" : "environmental_other", status: isFire ? "possible_alarm" : "no_alarm_detected", should_trigger_alert: isFire, rationale: "Static GitHub Pages UI preview." } }, event: ev, deduplicated: false };
+  }
+  if (path === "/api/family/send-packet") {
+    const body = JSON.parse(opts.body || "{}");
+    const pkt = { id: `pkt_preview_${Date.now().toString().slice(-4)}`, created_at: now, recipient_label: body.recipient_label || "Family", note: body.note || "", delivery_status: "preview_only", packet: { location: body.location } };
+    state.familyPackets.unshift(pkt);
+    return { packet: pkt };
+  }
+  if (path === "/api/family/message-center") {
+    const body = JSON.parse(opts.body || "{}");
+    const msg = { created_at: now, sender_role: state.role || "user", message: body.message || "" };
+    state.centerMessages.unshift(msg);
+    return { message: msg };
+  }
+  const evMatch = path.match(/^\/api\/events\/([^/]+)\/(ack|help|safe|caregiver-receipt)$/);
+  if (evMatch) {
+    const ev = state.events.find((e) => e.id === evMatch[1]);
+    if (ev) {
+      const map = { ack: "acknowledged", help: "supporter_notified", safe: "user_reported_safe", "caregiver-receipt": "supporter_receipt_confirmed" };
+      ev.state = map[evMatch[2]];
+      if (evMatch[2] === "safe") ev.user_safe_at = now;
+      if (evMatch[2] === "caregiver-receipt") ev.supporter_receipt_at = now;
+    }
+    return { event: ev };
+  }
+  return {};
 }
 
 function switchView(viewName) {
@@ -175,6 +253,10 @@ async function flushPendingActions() {
 }
 
 function connectWebSocket() {
+  if (STATIC_PREVIEW_MODE) {
+    $("#ws-dot").className = "status-dot online";
+    return;
+  }
   clearTimeout(state.reconnectTimer);
   if (state.ws) state.ws.close();
   const wsHost = API_BASE ? "127.0.0.1:8000" : location.host;
