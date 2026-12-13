@@ -72,6 +72,7 @@ async function apiFetch(path, opts = {}) {
 }
 
 function switchView(viewName) {
+  if (viewName === "caregiver") viewName = "family";
   $$(".view").forEach((v) => v.classList.remove("active"));
   const target = $(`#view-${viewName}`);
   if (target) target.classList.add("active");

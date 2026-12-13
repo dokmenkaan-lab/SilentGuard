@@ -23,7 +23,6 @@
         <button class="nav-btn active" data-view="landing" aria-current="page">Overview</button>
         <button class="nav-btn" data-view="center">Center</button>
         <button class="nav-btn" data-view="user">User Console</button>
-        <button class="nav-btn" data-view="caregiver">Supporter</button>
         <button class="nav-btn" data-view="family">Family</button>
         <button class="nav-btn" data-view="audio-lab">Audio Lab</button>
         <button class="nav-btn" data-view="wearable-lab">Wearable Lab</button>
@@ -78,7 +77,6 @@
           <button class="btn btn-primary btn-lg" data-goto="center">Open Center</button>
           <button class="btn btn-teal btn-lg" data-goto="family">Open Family Portal</button>
           <button class="btn btn-outline btn-lg" data-goto="user">User Console</button>
-          <button class="btn btn-outline btn-lg" data-goto="caregiver">Supporter</button>
           <button class="btn btn-outline btn-lg" data-goto="audio-lab">Audio Lab</button>
         </div>
       </div>
@@ -202,37 +200,33 @@
       </div>
     </section>
 
-    <!-- 3. CAREGIVER / SUPPORTER VIEW -->
-    <section id="view-caregiver" class="view" aria-labelledby="caregiver-title">
-      <div class="section-head">
-        <h1 id="caregiver-title">Trusted Supporter Dashboard</h1>
-        <p>Independent caregiver session. Confirming receipt informs the user you saw the alert—it does NOT mark the user safe.</p>
-      </div>
-
-      <div id="caregiver-events-list" class="stack" aria-live="polite">
-        <div class="card empty-state">Connect with a Caregiver or User session to view live events.</div>
-      </div>
-
-      <h2 style="margin-top:1.5rem;">Received Family Data Packets</h2>
-      <div id="caregiver-packets-list" class="stack" aria-live="polite">
-        <div class="card empty-state">No family data packets received yet.</div>
-      </div>
-    </section>
-
-    <!-- 3B. FAMILY DATA SHARE VIEW -->
+    <!-- 3. UNIFIED FAMILY & SUPPORTER VIEW -->
     <section id="view-family" class="view" aria-labelledby="family-title">
       <div class="section-head">
-        <h1 id="family-title">Family Menu &amp; Portal (Connected to Center)</h1>
-        <p>Live view of what the User's Center is listening to and hearing right now, plus two-way messaging, browser push alerts, WhatsApp/Telegram sharing, and full emergency data packets (no email required).</p>
+        <h1 id="family-title">Family &amp; Supporter Portal (Connected to Center)</h1>
+        <p>Unified Family dashboard: live emergency alerts &amp; receipt confirmation, what the User's Center is hearing right now, two-way messaging, browser push alerts, WhatsApp/Telegram sharing, and emergency data packets.</p>
         <div class="inline-group" style="margin-top:0.5rem;">
-          <a href="#family-live-section" class="btn btn-outline">1. Live Hearing Feed</a>
-          <a href="#family-chat-section" class="btn btn-outline">2. Message Center</a>
-          <a href="#family-packet-section" class="btn btn-outline">3. Send Data Packet</a>
-          <button class="btn btn-secondary" type="button" data-goto="caregiver">4. Supporter Alerts &amp; Receipt</button>
+          <a href="#family-alerts-section" class="btn btn-outline">1. Emergency Alerts &amp; Receipt</a>
+          <a href="#family-live-section" class="btn btn-outline">2. Live Hearing Feed</a>
+          <a href="#family-chat-section" class="btn btn-outline">3. Message Center</a>
+          <a href="#family-packet-section" class="btn btn-outline">4. Send Data Packet</a>
           <button id="btn-enable-desktop-notify" class="btn btn-teal" type="button">Enable Browser Desktop Alerts</button>
           <span id="desktop-notify-status" class="feedback-text" aria-live="polite" style="margin:0;">Desktop alerts: default</span>
         </div>
       </div>
+
+      <section id="family-alerts-section" style="margin-bottom:1.25rem;">
+        <h2>Emergency Alerts &amp; Supporter Receipt</h2>
+        <p class="muted">Confirming receipt informs the user you saw the alert—it does NOT mark the user safe.</p>
+        <div id="caregiver-events-list" class="stack" aria-live="polite">
+          <div class="card empty-state">Connect with a Caregiver or User session to view live events.</div>
+        </div>
+
+        <h3 style="margin-top:1.25rem;">Received Family Data Packets</h3>
+        <div id="caregiver-packets-list" class="stack" aria-live="polite">
+          <div class="card empty-state">No family data packets received yet.</div>
+        </div>
+      </section>
 
       <div class="grid-2">
         <article class="card" id="family-live-section">

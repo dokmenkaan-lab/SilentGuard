@@ -73,7 +73,7 @@ def test_two_session_closed_loop_and_accessibility(live_server):
         page_cg.goto(live_server, wait_until="networkidle")
         page_cg.click('[data-demo-role="caregiver"]')
         page_cg.wait_for_function("document.querySelector('#session-status-text').textContent.includes('caregiver')")
-        page_cg.click('[data-view="caregiver"]')
+        page_cg.click('[data-view="family"]')
 
         # User goes to User Console and triggers verified genuine fire bell
         page_user.click('[data-view="user"]')
