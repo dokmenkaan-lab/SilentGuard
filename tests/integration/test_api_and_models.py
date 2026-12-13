@@ -66,6 +66,13 @@ def test_invalid_uploads_rejected(client):
     r2 = client.post("/api/audio/analyze-demo", json={"clip_name": "../secret.wav"}, headers=user_hdr)
     assert r2.status_code == 400
 
+    # Demo audio stream endpoint serves WAV and blocks traversal
+    r3 = client.get("/api/demo/audio/demo_fire_bell_cc0.wav")
+    assert r3.status_code == 200
+    assert r3.headers["content-type"].startswith("audio/wav")
+    assert len(r3.content) > 1000
+    assert client.get("/api/demo/audio/not_real.wav").status_code == 404
+
 
 def test_real_audio_and_wesad_inference_and_health(client):
     user_hdr = {"Authorization": "Bearer sg-user-demo-token"}

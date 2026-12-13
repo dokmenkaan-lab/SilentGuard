@@ -18,7 +18,32 @@ const state = {
   wesadIndex: 0,
   wesadTotal: 32,
   countdownTimer: null,
+  demoAudioEl: null,
+  liveMicActive: false,
+  liveMicStream: null,
 };
+
+function playDemoClipAudio(clipName) {
+  if (state.demoAudioEl) {
+    state.demoAudioEl.pause();
+    state.demoAudioEl = null;
+  }
+  const volSlider = $("#demo-audio-volume");
+  const vol = volSlider ? Number(volSlider.value) / 100 : 0.45;
+  if (vol <= 0) return;
+  const audio = new Audio(`/api/demo/audio/${encodeURIComponent(clipName)}`);
+  audio.volume = Math.max(0, Math.min(1, vol));
+  state.demoAudioEl = audio;
+  audio.play().catch(() => {});
+}
+
+function stopDemoClipAudio() {
+  if (state.demoAudioEl) {
+    state.demoAudioEl.pause();
+    state.demoAudioEl.currentTime = 0;
+    state.demoAudioEl = null;
+  }
+}
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -463,9 +488,11 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // Demo triggers
+  $("#btn-stop-demo-audio")?.addEventListener("click", stopDemoClipAudio);
   $$(".trigger-demo-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      if (!state.token) { $("#user-trigger-feedback").textContent = "Connect a User or Research session first."; return; }
+      playDemoClipAudio(btn.dataset.clip);
+      if (!state.token) { $("#user-trigger-feedback").textContent = "Playing demo audio. Connect a User or Research session to run inference."; return; }
       try {
         const res = await apiFetch("/api/audio/analyze-demo", {
           method: "POST",
@@ -527,6 +554,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#btn-analyze-demo-lab").addEventListener("click", async () => {
     try {
       const clip = $("#demo-clip-select").value;
+      playDemoClipAudio(clip);
       const res = await apiFetch("/api/audio/analyze-demo", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -539,6 +567,45 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  async function captureAndAnalyzeMicOnce(stream) {
+    const actx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = actx.createMediaStreamSource(stream);
+    const proc = actx.createScriptProcessor(4096, 1, 1);
+    const chunks = [];
+    proc.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    src.connect(proc);
+    proc.connect(actx.destination);
+    await new Promise((r) => setTimeout(r, 3000));
+    proc.disconnect();
+    src.disconnect();
+    const totalLen = chunks.reduce((a, b) => a + b.length, 0);
+    const merged = new Float32Array(totalLen);
+    let offset = 0;
+    let peak = 0;
+    for (const c of chunks) {
+      merged.set(c, offset);
+      for (let i = 0; i < c.length; i++) {
+        const av = Math.abs(c[i]);
+        if (av > peak) peak = av;
+      }
+      offset += c.length;
+    }
+    // Gentle gain boost for quiet room speakers without amplifying pure mic floor silence
+    if (peak > 0.008 && peak < 0.35) {
+      const gain = 0.5 / peak;
+      for (let i = 0; i < merged.length; i++) merged[i] = Math.max(-1, Math.min(1, merged[i] * gain));
+    }
+    const wavBlob = encodeWavMono16k(merged, actx.sampleRate);
+    await actx.close();
+    const fd = new FormData();
+    fd.append("file", wavBlob, "mic_capture.wav");
+    fd.append("trigger_workflow", "true");
+    const res = await apiFetch("/api/audio/analyze", { method: "POST", body: fd });
+    renderAudioResults(res);
+    await refreshEventsAndPrefs();
+    return res;
+  }
+
   $("#btn-mic-record").addEventListener("click", async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
       $("#mic-status").textContent = "Microphone API unavailable in this browser.";
@@ -546,36 +613,47 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     try {
       $("#mic-status").textContent = "Requesting microphone permission...";
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const actx = new (window.AudioContext || window.webkitAudioContext)();
-      const src = actx.createMediaStreamSource(stream);
-      const proc = actx.createScriptProcessor(4096, 1, 1);
-      const chunks = [];
-      proc.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-      src.connect(proc);
-      proc.connect(actx.destination);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
       $("#mic-status").textContent = "Recording 3s...";
-      setTimeout(async () => {
-        proc.disconnect();
-        src.disconnect();
-        stream.getTracks().forEach((t) => t.stop());
-        const totalLen = chunks.reduce((a, b) => a + b.length, 0);
-        const merged = new Float32Array(totalLen);
-        let offset = 0;
-        for (const c of chunks) { merged.set(c, offset); offset += c.length; }
-        const wavBlob = encodeWavMono16k(merged, actx.sampleRate);
-        await actx.close();
-        $("#mic-status").textContent = "Analyzing recorded audio...";
-        const fd = new FormData();
-        fd.append("file", wavBlob, "mic_capture.wav");
-        fd.append("trigger_workflow", "true");
-        const res = await apiFetch("/api/audio/analyze", { method: "POST", body: fd });
-        renderAudioResults(res);
-        $("#mic-status").textContent = "Recording analyzed (not saved to disk).";
-        await refreshEventsAndPrefs();
-      }, 3000);
+      await captureAndAnalyzeMicOnce(stream);
+      stream.getTracks().forEach((t) => t.stop());
+      $("#mic-status").textContent = "Recording analyzed (not saved to disk).";
     } catch (err) {
       $("#mic-status").textContent = `Mic denied/unavailable: ${err.message}. Use file upload or demo clips.`;
+    }
+  });
+
+  $("#btn-mic-live-toggle").addEventListener("click", async () => {
+    const btn = $("#btn-mic-live-toggle");
+    if (state.liveMicActive) {
+      state.liveMicActive = false;
+      if (state.liveMicStream) {
+        state.liveMicStream.getTracks().forEach((t) => t.stop());
+        state.liveMicStream = null;
+      }
+      btn.textContent = "Start Live Mic Monitor";
+      $("#mic-status").textContent = "Live mic stopped.";
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      $("#mic-status").textContent = "Microphone API unavailable in this browser.";
+      return;
+    }
+    try {
+      $("#mic-status").textContent = "Requesting microphone permission...";
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
+      state.liveMicActive = true;
+      state.liveMicStream = stream;
+      btn.textContent = "Stop Live Mic Monitor";
+      while (state.liveMicActive) {
+        $("#mic-status").textContent = "Live listening (3s window)...";
+        const res = await captureAndAnalyzeMicOnce(stream);
+        $("#mic-status").textContent = `Live: ${res.analysis.decision.final_class} (${res.analysis.decision.status})`;
+      }
+    } catch (err) {
+      state.liveMicActive = false;
+      btn.textContent = "Start Live Mic Monitor";
+      $("#mic-status").textContent = `Live mic error: ${err.message}`;
     }
   });
 

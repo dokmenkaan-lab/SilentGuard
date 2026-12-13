@@ -120,7 +120,12 @@
       <div class="grid-2">
         <article class="card">
           <h2>Quick Verified Demo Triggers</h2>
-          <p>Run real YAMNet + custom classifier inference on verified demo recordings:</p>
+          <p>Run real YAMNet + custom classifier inference on verified demo recordings (plays audio at safe volume):</p>
+          <div class="inline-group" style="margin-bottom:0.65rem;">
+            <label for="demo-audio-volume" class="field-label" style="margin:0;">Demo Audio Volume</label>
+            <input id="demo-audio-volume" type="range" min="0" max="100" value="45" style="width:120px;" />
+            <button id="btn-stop-demo-audio" class="btn btn-secondary" type="button">Stop Sound</button>
+          </div>
           <div class="stack">
             <button class="btn btn-outline trigger-demo-btn" data-clip="demo_fire_bell_cc0.wav">Run Genuine Fire Bell (CC0)</button>
             <button class="btn btn-outline trigger-demo-btn" data-clip="demo_fire_alarm_nfpa.wav">Run NFPA Temporal-3 Fire Alarm</button>
@@ -176,10 +181,11 @@
 
           <hr class="divider" />
 
-          <h3>Permitted Microphone Capture (Recording-Based)</h3>
-          <p class="muted">Captures a 3-second mono WAV recording only after explicit browser permission. Raw audio is not stored on disk.</p>
+          <h3>Permitted Microphone Capture (Recording-Based &amp; Live Loop)</h3>
+          <p class="muted">Captures 3-second mono WAV windows only after explicit browser permission. Raw audio is not stored on disk.</p>
           <div class="inline-group">
             <button id="btn-mic-record" class="btn btn-teal">Record 3s from Microphone</button>
+            <button id="btn-mic-live-toggle" class="btn btn-primary">Start Live Mic Monitor</button>
             <span id="mic-status" class="feedback-text" aria-live="polite">Mic idle</span>
           </div>
 

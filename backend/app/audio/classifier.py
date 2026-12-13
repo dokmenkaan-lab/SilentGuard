@@ -122,7 +122,7 @@ class AudioAnalyzer:
         # Combined conservative fire evidence
         combined_fire = max(fire_base, 0.4 * fire_base + 0.6 * fire_custom)
 
-        if (combined_fire >= self.fire_threshold and (fire_base >= 0.10 or fire_custom >= 0.65)) or fire_base >= 0.35:
+        if (combined_fire >= self.fire_threshold and (fire_base >= 0.08 or fire_custom >= 0.65)) or fire_base >= 0.18:
             final_class = "building_fire_alarm"
             status = "possible_alarm"
             uncertainty = "confirmed_by_acoustic_evidence"
@@ -132,31 +132,31 @@ class AudioAnalyzer:
                 f"Acoustic evidence matches building fire/smoke alarm "
                 f"(YAMNet_fire={fire_base:.2f}, custom_fire={fire_custom:.2f})."
             )
-        elif siren_base >= 0.25 and generic_base < 0.75 and fire_base < 0.10:
+        elif siren_base >= 0.25 and generic_base < 0.60 and fire_base < 0.05:
             final_class = "emergency_siren"
             status = "external_siren_detected"
             uncertainty = "non_building_siren"
             should_trigger = False
             severity = "info"
             rationale = "Detected emergency vehicle siren rather than a building fire/smoke alarm."
-        elif generic_base >= 0.80 and siren_base >= 0.40:
+        elif (generic_base >= 0.60 and (siren_base >= 0.20 or fire_base >= 0.03)) or generic_base >= 0.75:
             final_class = "uncertain_warning"
             status = "uncertain_warning"
             uncertainty = "high_intensity_alarm_pattern"
             should_trigger = True
             severity = "medium"
             rationale = (
-                f"High-intensity pulsing alarm pattern detected (Alarm={generic_base:.2f}, Siren={siren_base:.2f}); "
+                f"High-intensity alarm/beep pattern detected (Alarm={generic_base:.2f}, Fire={fire_base:.2f}, Siren={siren_base:.2f}); "
                 "issuing accessible check-in prompt."
             )
-        elif generic_base >= 0.35 and fire_base < 0.10 and fire_custom < 0.55:
+        elif generic_base >= 0.35 and fire_base < 0.08 and fire_custom < 0.55:
             final_class = "generic_alarm_beep"
             status = "generic_alarm_only"
             uncertainty = "non_emergency_alarm"
             should_trigger = False
             severity = "info"
             rationale = "Generic alarm/buzzer/clock beep alone does not establish a building emergency."
-        elif combined_fire >= self.uncertain_threshold and (fire_base >= 0.03 or generic_base >= 0.35):
+        elif (combined_fire >= self.uncertain_threshold and (fire_base >= 0.03 or generic_base >= 0.35)) or fire_base >= 0.08:
             final_class = "uncertain_warning"
             status = "uncertain_warning"
             uncertainty = "ambiguous_acoustic_warning"

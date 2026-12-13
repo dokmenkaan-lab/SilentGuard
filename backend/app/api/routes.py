@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from backend.app.audio.preprocessing import AudioValidationError
@@ -73,6 +74,16 @@ def build_api_router(app_ctx) -> APIRouter:
         audio_dir = app_ctx.settings.demo_data_dir / "audio"
         clips = sorted(p.name for p in audio_dir.glob("*.wav")) if audio_dir.exists() else []
         return {"clips": clips}
+
+    @api.get("/api/demo/audio/{clip_name}")
+    async def get_demo_audio_file(clip_name: str):
+        safe_name = Path(clip_name).name
+        if safe_name != clip_name or not safe_name.endswith(".wav"):
+            raise HTTPException(status_code=400, detail="Invalid demo clip name.")
+        clip_path = app_ctx.settings.demo_data_dir / "audio" / safe_name
+        if not clip_path.exists():
+            raise HTTPException(status_code=404, detail=f"Demo clip '{safe_name}' not found.")
+        return FileResponse(str(clip_path), media_type="audio/wav", filename=safe_name)
 
     @api.post("/api/audio/analyze")
     async def analyze_audio_upload(
