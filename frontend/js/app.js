@@ -24,6 +24,9 @@ const state = {
   latestAudioAnalysis: null,
   latestWearableSnapshot: null,
   familyPackets: [],
+  hearingLogs: [],
+  centerMessages: [],
+  wsCounts: { user: 0, caregiver: 0, research: 0 },
 };
 
 function playDemoClipAudio(clipName) {
@@ -83,7 +86,10 @@ function switchView(viewName) {
   if (viewName === "research" && state.token) loadResearchMetrics();
   if (viewName === "wearable-lab" && state.token) initWearableLab();
   if (viewName === "history" && state.token) refreshEventsAndPrefs();
-  if (viewName === "family") renderFamilyPreview();
+  if (viewName === "family" || viewName === "center") {
+    renderFamilyPreview();
+    if (state.token) refreshCenterFeed();
+  }
 }
 
 async function connectSession(token) {
@@ -155,6 +161,16 @@ function connectWebSocket() {
     } else if (payload.type === "family_packet_sent" || payload.type === "family_packet_receipt") {
       upsertFamilyPacket(payload.packet);
       renderAll();
+    } else if (payload.type === "hearing_update") {
+      if (payload.hearing) state.hearingLogs.unshift(payload.hearing);
+      if (payload.ws_counts) state.wsCounts = payload.ws_counts;
+      renderCenterAndFamily();
+    } else if (payload.type === "center_message") {
+      if (payload.message) state.centerMessages.unshift(payload.message);
+      renderCenterAndFamily();
+    } else if (payload.type === "hearing_logs_cleared") {
+      state.hearingLogs = [];
+      renderCenterAndFamily();
     }
   };
 }
@@ -175,16 +191,33 @@ function upsertEvent(ev) {
 async function refreshEventsAndPrefs() {
   if (!state.token) return;
   try {
-    const [evData, prefData, pktData] = await Promise.all([
+    const [evData, prefData, pktData, feedData] = await Promise.all([
       apiFetch("/api/events"),
       apiFetch("/api/preferences"),
       apiFetch("/api/family/packets"),
+      apiFetch("/api/center/feed"),
     ]);
     state.events = evData.events || [];
     state.preferences = prefData.preferences;
     state.familyPackets = pktData.packets || [];
+    state.hearingLogs = feedData.hearing_logs || [];
+    state.centerMessages = feedData.center_messages || [];
+    state.wsCounts = feedData.ws_counts || state.wsCounts;
     applyPreferences();
     renderAll();
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+async function refreshCenterFeed() {
+  if (!state.token) return;
+  try {
+    const feedData = await apiFetch("/api/center/feed");
+    state.hearingLogs = feedData.hearing_logs || [];
+    state.centerMessages = feedData.center_messages || [];
+    state.wsCounts = feedData.ws_counts || state.wsCounts;
+    renderCenterAndFamily();
   } catch (err) {
     console.error(err);
   }
@@ -207,9 +240,62 @@ function applyPreferences() {
 function renderAll() {
   renderUserConsole();
   renderCaregiverDashboard();
+  renderCenterAndFamily();
   renderFamilyPreview();
   renderFamilySentList();
   renderHistory();
+}
+
+function renderCenterAndFamily() {
+  const cgCount = state.wsCounts?.caregiver || 0;
+  const usrCount = (state.wsCounts?.user || 0) + (state.wsCounts?.research || 0);
+
+  const centerBadge = $("#center-link-badge");
+  if (centerBadge) {
+    centerBadge.className = `status-badge ${cgCount > 0 ? "safe" : "medium"}`;
+    centerBadge.textContent = cgCount > 0 ? `Family Connected (${cgCount})` : "Waiting for Family";
+  }
+  const famBadge = $("#family-center-link-badge");
+  if (famBadge) {
+    famBadge.className = `status-badge ${usrCount > 0 ? "safe" : "medium"}`;
+    famBadge.textContent = usrCount > 0 ? `Center Online (${usrCount})` : "Center Offline / Idle";
+  }
+
+  const latest = state.hearingLogs[0];
+  const hearingHtml = latest
+    ? `
+      <p><strong>Heard:</strong> <span class="status-badge ${latest.should_trigger_alert ? "high" : "safe"}">${esc(latest.final_class.replace(/_/g, " "))} (${esc(latest.status)})</span></p>
+      <p><strong>Top Sounds:</strong> ${(latest.top_sounds || []).map((s) => `${esc(s.label)} (${(s.max_score * 100).toFixed(0)}%)`).join(", ") || "Silence / Low Energy"}</p>
+      <p class="muted">Source: ${esc(latest.source_mode)} · RMS: ${latest.rms} · ${esc(latest.created_at)}</p>
+    `
+    : `<p class="muted">Waiting for audio analysis from Center...</p>`;
+
+  if ($("#center-now-hearing")) $("#center-now-hearing").innerHTML = hearingHtml;
+  if ($("#family-live-hearing")) $("#family-live-hearing").innerHTML = hearingHtml;
+
+  const timelineEl = $("#family-hearing-timeline");
+  if (timelineEl) {
+    timelineEl.innerHTML = state.hearingLogs.length
+      ? state.hearingLogs.slice(0, 8).map((h) => `
+          <div class="results-box">
+            <strong>${esc(h.final_class.replace(/_/g, " "))}</strong> · ${(h.top_sounds || []).slice(0, 2).map((s) => esc(s.label)).join(", ") || "Silence"}
+            <div class="muted">${esc(h.source_mode)} · ${esc(h.created_at)}</div>
+          </div>
+        `).join("")
+      : `<p class="muted">No hearing logs yet.</p>`;
+  }
+
+  const msgHtml = state.centerMessages.length
+    ? state.centerMessages.slice(0, 10).map((m) => `
+        <div class="results-box">
+          <strong>${esc(m.sender_role.toUpperCase())}:</strong> ${esc(m.message)}
+          <div class="muted">${esc(m.created_at)}</div>
+        </div>
+      `).join("")
+    : `<p class="muted">No messages yet.</p>`;
+
+  if ($("#center-messages-list")) $("#center-messages-list").innerHTML = msgHtml;
+  if ($("#family-messages-list")) $("#family-messages-list").innerHTML = msgHtml;
 }
 
 function renderUserConsole() {
@@ -626,7 +712,12 @@ document.addEventListener("DOMContentLoaded", () => {
         const res = await apiFetch("/api/audio/analyze-demo", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ clip_name: btn.dataset.clip, trigger_workflow: true, location: state.gpsLocation }),
+          body: JSON.stringify({
+            clip_name: btn.dataset.clip,
+            trigger_workflow: true,
+            share_with_family: !!$("#center-share-hearing")?.checked,
+            location: state.gpsLocation,
+          }),
         });
         $("#user-trigger-feedback").textContent = `${res.clip_name}: ${res.analysis.decision.final_class} (${res.analysis.decision.status})`;
         await refreshEventsAndPrefs();
@@ -729,6 +820,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const fd = new FormData();
     fd.append("file", wavBlob, "mic_capture.wav");
     fd.append("trigger_workflow", "true");
+    fd.append("share_with_family", $("#center-share-hearing")?.checked ? "true" : "false");
+    fd.append("source_mode", "live_microphone");
     const res = await apiFetch("/api/audio/analyze", { method: "POST", body: fd });
     renderAudioResults(res);
     await refreshEventsAndPrefs();
@@ -914,6 +1007,37 @@ document.addEventListener("DOMContentLoaded", () => {
     a.click();
     URL.revokeObjectURL(url);
     $("#family-send-feedback").textContent = "Downloaded JSON packet locally.";
+  });
+
+  // Center <-> Family live mic & two-way chat
+  $("#btn-center-mic-toggle")?.addEventListener("click", () => {
+    $("#btn-mic-live-toggle")?.click();
+    setTimeout(() => {
+      const btn = $("#btn-center-mic-toggle");
+      if (btn) btn.textContent = state.liveMicActive ? "Stop Live Listening" : "Start Live Listening";
+      if ($("#center-mic-status")) $("#center-mic-status").textContent = state.liveMicActive ? "Center listening live (3s loop)..." : "Center mic idle.";
+    }, 200);
+  });
+
+  async function sendCenterChat(inputSel) {
+    const inp = $(inputSel);
+    const text = inp?.value.trim();
+    if (!text || !state.token) return;
+    await apiFetch("/api/family/message-center", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: text }),
+    });
+    inp.value = "";
+    await refreshCenterFeed();
+  }
+
+  $("#btn-center-send-msg")?.addEventListener("click", () => sendCenterChat("#center-chat-input"));
+  $("#btn-family-send-msg")?.addEventListener("click", () => sendCenterChat("#family-chat-input"));
+  $("#btn-clear-hearing-logs")?.addEventListener("click", async () => {
+    if (!state.token) return;
+    await apiFetch("/api/center/hearing-logs", { method: "DELETE" });
+    await refreshCenterFeed();
   });
 
   // Countdown tick

@@ -38,7 +38,12 @@ class LocationPayload(BaseModel):
 class DemoAudioRequest(BaseModel):
     clip_name: str
     trigger_workflow: bool = True
+    share_with_family: bool = False
     location: LocationPayload | None = None
+
+
+class CenterMessageRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=400)
 
 
 class FamilyPacketRequest(BaseModel):
@@ -102,6 +107,8 @@ def build_api_router(app_ctx) -> APIRouter:
     async def analyze_audio_upload(
         file: UploadFile = File(...),
         trigger_workflow: bool = Form(default=True),
+        share_with_family: bool = Form(default=False),
+        source_mode: str = Form(default="upload_or_mic"),
         location_json: str | None = Form(default=None),
         role: str = Depends(require_roles("user", "research")),
     ):
@@ -118,6 +125,21 @@ def build_api_router(app_ctx) -> APIRouter:
                 loc = LocationPayload.model_validate_json(location_json).model_dump()
             except Exception as exc:
                 raise HTTPException(status_code=400, detail=f"Invalid location_json: {exc}") from exc
+
+        if share_with_family:
+            hearing = app_ctx.db.insert_hearing_log(
+                source_mode=source_mode[:40],
+                final_class=analysis["decision"]["final_class"],
+                status=analysis["decision"]["status"],
+                top_sounds=analysis["baseline"]["top_yamnet_classes"][:3],
+                rms=analysis["audio_meta"]["rms"],
+                should_trigger_alert=analysis["decision"]["should_trigger_alert"],
+            )
+            await app_ctx.ws_hub.broadcast({
+                "type": "hearing_update",
+                "hearing": hearing,
+                "ws_counts": app_ctx.ws_hub.connection_counts(),
+            })
 
         event = None
         deduplicated = False
@@ -142,6 +164,22 @@ def build_api_router(app_ctx) -> APIRouter:
             raise HTTPException(status_code=404, detail=f"Demo clip '{safe_name}' not found.")
 
         analysis = app_ctx.audio_analyzer.analyze_bytes(clip_path.read_bytes())
+
+        if req.share_with_family:
+            hearing = app_ctx.db.insert_hearing_log(
+                source_mode=f"demo:{safe_name}",
+                final_class=analysis["decision"]["final_class"],
+                status=analysis["decision"]["status"],
+                top_sounds=analysis["baseline"]["top_yamnet_classes"][:3],
+                rms=analysis["audio_meta"]["rms"],
+                should_trigger_alert=analysis["decision"]["should_trigger_alert"],
+            )
+            await app_ctx.ws_hub.broadcast({
+                "type": "hearing_update",
+                "hearing": hearing,
+                "ws_counts": app_ctx.ws_hub.connection_counts(),
+            })
+
         event = None
         deduplicated = False
         if req.trigger_workflow and analysis["decision"]["should_trigger_alert"]:
@@ -324,6 +362,29 @@ def build_api_router(app_ctx) -> APIRouter:
             raise HTTPException(status_code=404, detail="Family packet not found.")
         await app_ctx.ws_hub.broadcast({"type": "family_packet_receipt", "packet": updated})
         return {"packet": updated}
+
+    @api.get("/api/center/feed")
+    async def get_center_feed(role: str = Depends(require_roles("user", "caregiver", "research"))):
+        return {
+            "ws_counts": app_ctx.ws_hub.connection_counts(),
+            "hearing_logs": app_ctx.db.list_hearing_logs(limit=20),
+            "center_messages": app_ctx.db.list_center_messages(limit=20),
+        }
+
+    @api.post("/api/family/message-center")
+    async def post_center_message(
+        req: CenterMessageRequest,
+        role: str = Depends(require_roles("user", "caregiver", "research")),
+    ):
+        msg = app_ctx.db.insert_center_message(sender_role=role, message=req.message.strip())
+        await app_ctx.ws_hub.broadcast({"type": "center_message", "message": msg})
+        return {"message": msg}
+
+    @api.delete("/api/center/hearing-logs")
+    async def delete_hearing_logs(role: str = Depends(require_roles("user", "research"))):
+        deleted = app_ctx.db.clear_hearing_logs()
+        await app_ctx.ws_hub.broadcast({"type": "hearing_logs_cleared"})
+        return {"deleted_count": deleted}
 
     @api.websocket("/ws")
     async def websocket_endpoint(ws: WebSocket, token: str | None = Query(default=None)):

@@ -88,6 +88,24 @@ class Database:
                     receipt_at TEXT,
                     receipt_role TEXT
                 );
+
+                CREATE TABLE IF NOT EXISTS hearing_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL,
+                    source_mode TEXT NOT NULL,
+                    final_class TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    top_sounds_json TEXT NOT NULL,
+                    rms REAL NOT NULL,
+                    should_trigger_alert INTEGER NOT NULL DEFAULT 0
+                );
+
+                CREATE TABLE IF NOT EXISTS center_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL,
+                    sender_role TEXT NOT NULL,
+                    message TEXT NOT NULL
+                );
                 """
             )
             cur = conn.execute("SELECT COUNT(*) FROM preferences WHERE id = 1")
@@ -314,3 +332,60 @@ class Database:
                 ("receipt_confirmed", now, actor_role, packet_id),
             )
         return self.get_family_packet(packet_id)
+
+    def insert_hearing_log(
+        self,
+        source_mode: str,
+        final_class: str,
+        status: str,
+        top_sounds: list[dict],
+        rms: float,
+        should_trigger_alert: bool,
+    ) -> dict:
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO hearing_logs (
+                    created_at, source_mode, final_class, status, top_sounds_json, rms, should_trigger_alert
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (now, source_mode, final_class, status, json.dumps(top_sounds), rms, 1 if should_trigger_alert else 0),
+            )
+            row = conn.execute("SELECT * FROM hearing_logs WHERE id = ?", (cur.lastrowid,)).fetchone()
+        d = dict(row)
+        d["top_sounds"] = json.loads(d.pop("top_sounds_json"))
+        d["should_trigger_alert"] = bool(d["should_trigger_alert"])
+        return d
+
+    def list_hearing_logs(self, limit: int = 20) -> list[dict]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT * FROM hearing_logs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        out = []
+        for row in rows:
+            d = dict(row)
+            d["top_sounds"] = json.loads(d.pop("top_sounds_json"))
+            d["should_trigger_alert"] = bool(d["should_trigger_alert"])
+            out.append(d)
+        return out
+
+    def insert_center_message(self, sender_role: str, message: str) -> dict:
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO center_messages (created_at, sender_role, message) VALUES (?, ?, ?)",
+                (now, sender_role, message),
+            )
+            row = conn.execute("SELECT * FROM center_messages WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return dict(row)
+
+    def list_center_messages(self, limit: int = 20) -> list[dict]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT * FROM center_messages ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def clear_hearing_logs(self) -> int:
+        with self._lock, self._connect() as conn:
+            cnt = int(conn.execute("SELECT COUNT(*) FROM hearing_logs").fetchone()[0])
+            conn.execute("DELETE FROM hearing_logs")
+            return cnt

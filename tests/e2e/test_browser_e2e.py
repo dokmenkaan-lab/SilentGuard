@@ -77,7 +77,7 @@ def test_two_session_closed_loop_and_accessibility(live_server):
 
         # User goes to User Console and triggers verified genuine fire bell
         page_user.click('[data-view="user"]')
-        page_user.click('[data-clip="demo_fire_bell_cc0.wav"]')
+        page_user.click('#view-user [data-clip="demo_fire_bell_cc0.wav"]')
         try:
             page_user.wait_for_function("document.querySelector('#user-state-badge').textContent.includes('AWAITING RESPONSE')", timeout=20000)
         except Exception:
@@ -126,6 +126,22 @@ def test_two_session_closed_loop_and_accessibility(live_server):
         page_cg.wait_for_selector(".btn-packet-receipt:not([disabled])")
         page_cg.click(".btn-packet-receipt")
         page_user.wait_for_function("document.querySelector('#family-sent-list').textContent.includes('receipt_confirmed')")
+
+        # Center <-> Family live hearing feed (strictly opt-in!) & two-way message check
+        page_user.click('[data-view="center"]')
+        # Opt-in is off by default: verify no hearing log shared yet
+        assert "Waiting for audio analysis" in page_user.text_content("#center-now-hearing")
+        # User explicitly opts in to share sound labels with Family, then tests fire bell
+        page_user.check("#center-share-hearing")
+        page_user.click('#view-center [data-clip="demo_fire_bell_cc0.wav"]')
+        page_user.wait_for_function("document.querySelector('#center-now-hearing').textContent.includes('building fire alarm')")
+        page_user.screenshot(path=str(SCREENSHOT_DIR / "center_hub.png"))
+
+        page_cg.click('[data-view="family"]')
+        page_cg.wait_for_function("document.querySelector('#family-live-hearing').textContent.includes('building fire alarm')")
+        page_cg.fill("#family-chat-input", "We see the fire bell, stay safe!")
+        page_cg.click("#btn-family-send-msg")
+        page_user.wait_for_function("document.querySelector('#center-messages-list').textContent.includes('stay safe')")
 
         # Mobile viewport check (no horizontal overflow)
         page_user.set_viewport_size({"width": 390, "height": 844})

@@ -21,9 +21,10 @@
 
       <nav class="main-nav" aria-label="Primary navigation">
         <button class="nav-btn active" data-view="landing" aria-current="page">Overview</button>
+        <button class="nav-btn" data-view="center">Center</button>
         <button class="nav-btn" data-view="user">User Console</button>
         <button class="nav-btn" data-view="caregiver">Supporter</button>
-        <button class="nav-btn" data-view="family">Family Share</button>
+        <button class="nav-btn" data-view="family">Family</button>
         <button class="nav-btn" data-view="audio-lab">Audio Lab</button>
         <button class="nav-btn" data-view="wearable-lab">Wearable Lab</button>
         <button class="nav-btn" data-view="research">Research</button>
@@ -92,6 +93,49 @@
         <article class="card">
           <h2>3. Closed-Loop Workflow</h2>
           <p>Detect acoustic warning &rarr; accessible non-flashing prompt &rarr; user acknowledges or requests help &rarr; timeout notifies supporter &rarr; supporter confirms receipt &rarr; user reports safe.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- 1B. CENTER HUB VIEW -->
+    <section id="view-center" class="view" aria-labelledby="center-title">
+      <div class="section-head">
+        <h1 id="center-title">SilentGuard Center (User Acoustic &amp; Status Hub)</h1>
+        <p>Connected live to the Family portal. Streams detected sound labels (metadata only—never raw microphone audio) and receives Family check-in messages.</p>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <div class="alert-header">
+            <h2 style="margin:0;">Live Acoustic Listening</h2>
+            <span class="status-badge" id="center-link-badge">Checking link...</span>
+          </div>
+          <p class="muted">Listen continuously in 3-second windows or trigger a quick test sound. Family sees what the Center hears in real time.</p>
+          <label class="checkbox-row">
+            <input type="checkbox" id="center-share-hearing" />
+            Optional (Opt-In): Share detected sound labels with Family (metadata only — never raw audio; off by default)
+          </label>
+          <div class="inline-group" style="margin-top:0.75rem;">
+            <button id="btn-center-mic-toggle" class="btn btn-primary btn-lg">Start Live Listening</button>
+            <button class="btn btn-outline trigger-demo-btn" data-clip="demo_fire_bell_cc0.wav">Play &amp; Test Fire Bell</button>
+            <button id="btn-clear-hearing-logs" class="btn btn-secondary" type="button">Clear Hearing Logs</button>
+          </div>
+          <p id="center-mic-status" class="feedback-text" aria-live="polite">Center mic idle.</p>
+
+          <div id="center-now-hearing" class="results-box" aria-live="polite">
+            <p class="muted">No audio analyzed yet in this session.</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <h2>Two-Way Center &harr; Family Messages</h2>
+          <div class="inline-group">
+            <input id="center-chat-input" type="text" maxlength="400" placeholder="Send status update to Family..." style="flex:1;" />
+            <button id="btn-center-send-msg" class="btn btn-teal">Send to Family</button>
+          </div>
+          <div id="center-messages-list" class="stack" style="margin-top:0.75rem;" aria-live="polite">
+            <p class="muted">No messages yet.</p>
+          </div>
         </article>
       </div>
     </section>
@@ -172,8 +216,36 @@
     <!-- 3B. FAMILY DATA SHARE VIEW -->
     <section id="view-family" class="view" aria-labelledby="family-title">
       <div class="section-head">
-        <h1 id="family-title">Send Data Packet to Family / Trusted Supporters</h1>
-        <p>Select which available data (event status, audio classification, consent-based location, wearable replay context, and support plan) to send live to your connected supporter or export to email/messaging.</p>
+        <h1 id="family-title">Family Portal (Connected to Center)</h1>
+        <p>Live view of what the User's Center is listening to and hearing right now, plus two-way messaging and full emergency data packet sharing.</p>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <div class="alert-header">
+            <h2 style="margin:0;">What the Center is Hearing Right Now</h2>
+            <span class="status-badge" id="family-center-link-badge">Center Status: Checking...</span>
+          </div>
+          <div id="family-live-hearing" class="results-box" aria-live="polite">
+            <p class="muted">Waiting for audio analysis from Center...</p>
+          </div>
+          <h3 style="margin-top:1rem;">Recent Sounds Heard by Center</h3>
+          <div id="family-hearing-timeline" class="stack" aria-live="polite">
+            <p class="muted">No hearing logs yet.</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <h2>Message Center &amp; Check-In</h2>
+          <p class="muted">Send a live message or check-in directly to the User's Center screen.</p>
+          <div class="inline-group">
+            <input id="family-chat-input" type="text" maxlength="400" placeholder="Example: We see the alert, are you okay?" style="flex:1;" />
+            <button id="btn-family-send-msg" class="btn btn-primary">Send to Center</button>
+          </div>
+          <div id="family-messages-list" class="stack" style="margin-top:0.75rem;" aria-live="polite">
+            <p class="muted">No messages yet.</p>
+          </div>
+        </article>
       </div>
 
       <div class="grid-2">

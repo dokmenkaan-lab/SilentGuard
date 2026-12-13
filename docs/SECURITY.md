@@ -18,7 +18,8 @@
   - Maximum file size limit (10 MB).
   - Extension and magic-byte/header validation (WAV/FLAC/OGG/MP3 decoded safely; rejects HTML/executables/malformed files).
   - Path traversal prevention (never writes user-supplied filenames directly to disk paths).
-- Raw microphone audio is processed in-memory by default and is **not** persisted to disk.
+- Raw microphone audio is processed in-memory by default and is **not** persisted to disk or streamed to other users.
+- Live microphone listening and sharing detected sound labels (`hearing_logs`) with Family are **strictly optional and off by default (opt-in)** under privacy-by-default principles, with an explicit `DELETE /api/center/hearing-logs` deletion control.
 
 ## 4. Privacy, Consent & Data Minimization
 - **Geolocation**: Optional and strictly consent-gated in the browser. Never required to receive alerts or request help. UI and backend distinguish `browser_gps` (with timestamp & accuracy), `demo_synthetic`, and `unavailable`.
