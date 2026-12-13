@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SilentGuard — Inclusive Emergency Communication | TwinCoreCrew</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="hero-header">
+    <div class="container nav-bar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">SG</span>
+        <div>
+          <strong>SilentGuard</strong>
+          <span class="sub">TwinCoreCrew · BlindSpot Hackathon 2026</span>
+        </div>
+      </div>
+      <nav class="nav-links" aria-label="Showcase navigation">
+        <a href="#problem">Problem</a>
+        <a href="#solution">How It Works</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#results">Benchmarks</a>
+        <a href="#quickstart">Run Locally</a>
+      </nav>
+    </div>
+
+    <div class="container hero-content">
+      <span class="pill">After the Headlines · Wildcard Track</span>
+      <h1>Closing the Emergency Communication Loop for Deaf, Hard-of-Hearing &amp; Autistic People</h1>
+      <p class="lead">
+        Conventional alarms make noise—and stop there. SilentGuard detects building fire/smoke alarms, delivers calm non-flashing alerts, escalates to trusted supporters on timeout, and tracks explicit safety confirmation.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-teal" href="https://github.com/dokmenkaan-lab/SilentGuard" target="_blank" rel="noopener">View on GitHub</a>
+        <a class="btn btn-light" href="https://github.com/dokmenkaan-lab/SilentGuard/releases/tag/v1.0.0" target="_blank" rel="noopener">Download Windows Release (v1.0.0)</a>
+        <a class="btn btn-outline" href="#screenshots">See Real Screenshots</a>
+      </div>
+      <p class="disclaimer">Research &amp; hackathon prototype only — NOT a certified life-safety or medical device.</p>
+    </div>
+  </header>
+
+  <main>
+    <section id="problem" class="section container">
+      <h2>After the Headlines: The Neglected Gap</h2>
+      <div class="grid-3">
+        <article class="card">
+          <h3>1. Why It Matters</h3>
+          <p>The 6 February 2023 Türkiye earthquakes exposed how voice-only hotlines and audible-only warnings exclude disabled people. Everyday building fire alarms still assume everyone can hear a 85–110 dBA siren and respond immediately.</p>
+        </article>
+        <article class="card">
+          <h3>2. Who Else Is Working On It?</h3>
+          <p>Apple Sound Recognition and Android Sound Notifications detect alarms locally, but stop at <strong>one-way device alerts</strong>. Neither verifies user receipt, escalates to family on timeout, or separates supporter receipt from user safety.</p>
+        </article>
+        <article class="card">
+          <h3>3. What SilentGuard Solves</h3>
+          <p>SilentGuard closes the two-party loop: acoustic detection &rarr; high-contrast non-flashing prompt &rarr; user Ack/Help &rarr; automatic supporter escalation &rarr; supporter receipt confirmation &rarr; explicit safety self-report.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="solution" class="section alt-bg">
+      <div class="container">
+        <h2>Core System Architecture</h2>
+        <div class="grid-4">
+          <article class="card">
+            <h3>Audio Intelligence</h3>
+            <p>Pretrained Google YAMNet (521 classes) + custom Logistic Regression head on 2048-D embeddings separates building fire alarms from sirens, clock alarms, and silence.</p>
+          </article>
+          <article class="card">
+            <h3>Center &harr; Family Portal</h3>
+            <p>Two-way WebSocket connection with opt-in live sound labels (no raw audio stored), consent-based GPS map, WhatsApp/Telegram sharing, and optional ntfy/Discord webhooks.</p>
+          </article>
+          <article class="card">
+            <h3>Fail-Safe State Machine</h3>
+            <p>SQLite-persisted states (`awaiting_response` &rarr; `supporter_notified` &rarr; `supporter_receipt_confirmed` &rarr; `user_reported_safe`) with server-side timeout escalation and notification ledger.</p>
+          </article>
+          <article class="card">
+            <h3>WESAD Biometric Replay</h3>
+            <p>15-subject Leave-One-Subject-Out Random Forest (`wesad_rf_19feat_v1`) replaying recorded wrist signals as optional non-diagnostic context—never suppressing alarms.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="screenshots" class="section container">
+      <h2>Actual Prototype Screenshots</h2>
+      <p class="muted">Captured directly from running local FastAPI + Playwright browser sessions.</p>
+      <div class="grid-3">
+        <figure class="shot-card">
+          <img src="screenshots/center_hub.png" alt="SilentGuard Center hub with opt-in live listening and Family link" loading="lazy" />
+          <figcaption>Center Hub — Live listening, opt-in Family link &amp; two-way chat</figcaption>
+        </figure>
+        <figure class="shot-card">
+          <img src="screenshots/family_share.png" alt="SilentGuard Family portal showing alerts, live hearing feed, and data packet sharing" loading="lazy" />
+          <figcaption>Family Portal — Alerts, receipt confirmation &amp; WhatsApp/Telegram share</figcaption>
+        </figure>
+        <figure class="shot-card">
+          <img src="screenshots/user_alert_mobile.png" alt="Mobile responsive accessible alert screen" loading="lazy" />
+          <figcaption>Mobile Alert Console — High-contrast, large touch targets, zero overflow</figcaption>
+        </figure>
+        <figure class="shot-card">
+          <img src="screenshots/audio_lab.png" alt="Audio Intelligence Laboratory showing YAMNet and custom head scores" loading="lazy" />
+          <figcaption>Audio Lab — YAMNet 521-class baseline vs custom head scores</figcaption>
+        </figure>
+        <figure class="shot-card">
+          <img src="screenshots/wearable_lab.png" alt="Wearable Laboratory replaying WESAD EDA and BVP signals" loading="lazy" />
+          <figcaption>Wearable Lab — Recorded WESAD wrist signals &amp; RF prediction</figcaption>
+        </figure>
+        <figure class="shot-card">
+          <img src="screenshots/research_metrics.png" alt="Research evaluation view showing LOSO and group-split metrics" loading="lazy" />
+          <figcaption>Research View — Honest held-out metrics &amp; limitations</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="results" class="section alt-bg">
+      <div class="container">
+        <h2>Measured Benchmarks &amp; Honest Limitations</h2>
+        <div class="grid-2">
+          <article class="card">
+            <h3>Verified Quantitative Results</h3>
+            <ul>
+              <li><strong>Audio Evaluation (Group-Split):</strong> YAMNet Baseline Macro F1 = <code>0.6098</code> · Custom Head Macro F1 = <code>0.6596</code> · Median latency <code>26.09 ms</code> (CPU).</li>
+              <li><strong>WESAD Biometrics (15-Subject LOSO CV):</strong> Balanced Accuracy = <code>0.8679</code> (Baseline <code>0.5000</code>) · Macro F1 = <code>0.8726</code>.</li>
+              <li><strong>Automated Verification:</strong> <code>9/9</code> pytest unit, integration, and two-session Playwright E2E tests passing; remote GitHub Actions CI green.</li>
+            </ul>
+          </article>
+          <article class="card">
+            <h3>Explicit Limitations</h3>
+            <ul>
+              <li>Independent genuine building fire-alarm training recordings are scarce (<code>n=3</code>); unseen noisy alarms (SNR &le; +6 dB) can be missed.</li>
+              <li>WESAD is offline laboratory replay, not live smartwatch hardware, and never diagnoses autism or freezing.</li>
+              <li>Local demo tokens are used in place of production OAuth/SMS gateways; not a certified life-safety device.</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstart" class="section container">
+      <h2>Run the Full Application Locally (Windows)</h2>
+      <div class="card">
+        <pre><code>git clone https://github.com/dokmenkaan-lab/SilentGuard.git
+cd SilentGuard
+.\KURULUM.bat
+.\BASLAT.bat</code></pre>
+        <p class="muted">Then open <code>http://127.0.0.1:8000</code> in your browser. Run all automated tests with <code>.\SISTEM_TESTI.bat</code>.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p><strong>SilentGuard</strong> · Team TwinCoreCrew · BlindSpot Hackathon 2026 ("After the Headlines") · MIT License (Source Code)</p>
+      <p class="muted">Tech Stack: Python 3.13 (FastAPI, WebSockets, SQLite, TensorFlow / YAMNet, scikit-learn, SciPy) · HTML5 · CSS3 · Vanilla JavaScript (ES6) · pytest &amp; Playwright</p>
+    </div>
+  </footer>
+</body>
+</html>
