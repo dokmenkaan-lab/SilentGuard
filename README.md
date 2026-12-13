@@ -2,6 +2,9 @@
 
 **Closing the emergency communication loop for deaf, hard-of-hearing, and autistic people.**
 
+- **Live Showcase Website:** https://dokmenkaan-lab.github.io/SilentGuard/
+- **Windows Portable Release:** https://github.com/dokmenkaan-lab/SilentGuard/releases/tag/v1.0.0
+
 ![SilentGuard Landing Overview](evidence/screenshots/landing_desktop.png)
 
 ## After the Headlines Connection
