@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import csv
+import ctypes
 import os
+import shutil
+import tempfile
 import time
 from pathlib import Path
 import numpy as np
@@ -30,11 +33,51 @@ GENERIC_ALARM_CLASSES = {
 }
 
 
+def _windows_short_path(path: Path) -> str | None:
+    """Convert a Windows Unicode path to its pure-ASCII 8.3 short path if supported."""
+    if os.name != "nt":
+        return str(path)
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        res = ctypes.windll.kernel32.GetShortPathNameW(str(path), buf, len(buf))
+        if res and buf.value and buf.value.isascii():
+            return buf.value
+    except Exception:
+        pass
+    return None
+
+
+def resolve_ascii_safe_cache_dir(preferred_dir: str | None) -> Path:
+    """Return a writable, ASCII-safe cache directory for TensorFlow C++ gfile on Windows."""
+    candidates: list[Path] = []
+    if preferred_dir:
+        candidates.append(Path(preferred_dir).resolve())
+    candidates.append(Path("C:/Users/Public/SilentGuard_TFHub"))
+    candidates.append(Path(tempfile.gettempdir()) / "SilentGuard_TFHub")
+
+    for cand in candidates:
+        try:
+            cand.mkdir(parents=True, exist_ok=True)
+            s = str(cand)
+            if s.isascii():
+                return cand
+            short = _windows_short_path(cand)
+            if short and short.isascii():
+                return Path(short)
+        except Exception:
+            continue
+
+    fallback = Path("C:/SilentGuard_TFHub")
+    fallback.mkdir(parents=True, exist_ok=True)
+    return fallback
+
+
 class YamnetEngine:
     """Lazy-loading wrapper around Google's pretrained YAMNet SavedModel."""
 
     def __init__(self, cache_dir: str | None = None) -> None:
         self._cache_dir = cache_dir
+        self._resolved_cache_dir: Path | None = None
         self._model = None
         self._class_names: list[str] = []
         self._load_error: str | None = None
@@ -50,13 +93,40 @@ class YamnetEngine:
     def load(self) -> None:
         if self._model is not None:
             return
-        if self._cache_dir:
-            os.environ.setdefault("TFHUB_CACHE_DIR", str(Path(self._cache_dir).resolve()))
+        safe_cache = resolve_ascii_safe_cache_dir(self._cache_dir)
+        self._resolved_cache_dir = safe_cache
+        os.environ["TFHUB_CACHE_DIR"] = str(safe_cache)
+
+        # Ensure temp dirs used during TFHub tar extraction are ASCII-safe on Windows
+        for env_k in ("TMP", "TEMP", "TMPDIR"):
+            cur_v = os.environ.get(env_k, "")
+            if cur_v and not cur_v.isascii():
+                short_tmp = _windows_short_path(Path(cur_v))
+                if short_tmp:
+                    os.environ[env_k] = short_tmp
+                else:
+                    os.environ[env_k] = str(safe_cache)
+
         try:
             import tensorflow as tf  # noqa: F401
             import tensorflow_hub as hub
 
-            self._model = hub.load(YAMNET_HUB_URL)
+            try:
+                self._model = hub.load(YAMNET_HUB_URL)
+            except Exception:
+                # Retry once in a clean public ASCII cache if existing cache was corrupted/non-ASCII
+                public_cache = Path("C:/Users/Public/SilentGuard_TFHub")
+                if safe_cache != public_cache:
+                    public_cache.mkdir(parents=True, exist_ok=True)
+                    os.environ["TFHUB_CACHE_DIR"] = str(public_cache)
+                    self._resolved_cache_dir = public_cache
+                    self._model = hub.load(YAMNET_HUB_URL)
+                else:
+                    # Clear partial cache and retry once
+                    shutil.rmtree(safe_cache, ignore_errors=True)
+                    safe_cache.mkdir(parents=True, exist_ok=True)
+                    self._model = hub.load(YAMNET_HUB_URL)
+
             class_map_path = self._model.class_map_path().numpy().decode("utf-8")
             with open(class_map_path, "r", encoding="utf-8") as f:
                 reader = csv.DictReader(f)

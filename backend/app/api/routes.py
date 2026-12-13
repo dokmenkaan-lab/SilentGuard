@@ -153,6 +153,11 @@ def build_api_router(app_ctx) -> APIRouter:
             analysis = app_ctx.audio_analyzer.analyze_bytes(raw)
         except AudioValidationError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Audio inference failed (check YAMNet cache / network): {exc}",
+            ) from exc
 
         loc = None
         if location_json:
@@ -226,7 +231,13 @@ def build_api_router(app_ctx) -> APIRouter:
         if not clip_path.exists():
             raise HTTPException(status_code=404, detail=f"Demo clip '{safe_name}' not found.")
 
-        analysis = app_ctx.audio_analyzer.analyze_bytes(clip_path.read_bytes())
+        try:
+            analysis = app_ctx.audio_analyzer.analyze_bytes(clip_path.read_bytes())
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Audio inference failed (check YAMNet cache / network): {exc}",
+            ) from exc
 
         if req.share_with_family:
             hearing = app_ctx.db.insert_hearing_log(

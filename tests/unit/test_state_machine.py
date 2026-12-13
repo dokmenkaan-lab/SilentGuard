@@ -130,3 +130,11 @@ def test_database_error_propagates_cleanly(tmp_path):
         conn.execute("DROP TABLE events")
     with pytest.raises(sqlite3.OperationalError):
         db.list_events()
+
+
+def test_ascii_safe_cache_dir_for_turkish_paths(tmp_path):
+    from backend.app.audio.yamnet_engine import resolve_ascii_safe_cache_dir
+    turkish_dir = tmp_path / "Masaüstü_Türkçe_Öğe" / "tfhub"
+    resolved = resolve_ascii_safe_cache_dir(str(turkish_dir))
+    assert str(resolved).isascii()
+    assert resolved.exists()
