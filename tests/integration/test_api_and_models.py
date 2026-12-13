@@ -111,3 +111,21 @@ def test_real_audio_and_wesad_inference_and_health(client):
     h1 = client.get("/health").json()
     assert h1["audio"]["inference_executed_count"] >= before_audio_cnt + 5
     assert h1["biometrics"]["inference_executed_count"] >= before_bio_cnt + 1
+
+    # Family packet send + caregiver receipt + RBAC check
+    cg_hdr = {"Authorization": "Bearer sg-caregiver-demo-token"}
+    pkt_res = client.post(
+        "/api/family/send-packet",
+        json={"recipient_label": "Mother", "note": "In room 204", "wearable_snapshot": w_data},
+        headers=user_hdr,
+    )
+    assert pkt_res.status_code == 200
+    pkt_id = pkt_res.json()["packet"]["id"]
+    assert pkt_res.json()["packet"]["packet"]["wearable_replay_context"]["subject_id"] == "S2"
+
+    # User cannot confirm family packet receipt
+    assert client.post(f"/api/family/packets/{pkt_id}/receipt", headers=user_hdr).status_code == 403
+    # Caregiver confirms receipt
+    rcpt_res = client.post(f"/api/family/packets/{pkt_id}/receipt", headers=cg_hdr)
+    assert rcpt_res.status_code == 200
+    assert rcpt_res.json()["packet"]["delivery_status"] == "receipt_confirmed"

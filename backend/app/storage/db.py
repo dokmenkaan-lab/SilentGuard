@@ -75,6 +75,19 @@ class Database:
                     gps_consent INTEGER NOT NULL DEFAULT 0,
                     updated_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS family_packets (
+                    id TEXT PRIMARY KEY,
+                    created_at TEXT NOT NULL,
+                    sender_role TEXT NOT NULL,
+                    recipient_label TEXT NOT NULL,
+                    note TEXT NOT NULL DEFAULT '',
+                    packet_json TEXT NOT NULL,
+                    delivery_channel TEXT NOT NULL,
+                    delivery_status TEXT NOT NULL,
+                    receipt_at TEXT,
+                    receipt_role TEXT
+                );
                 """
             )
             cur = conn.execute("SELECT COUNT(*) FROM preferences WHERE id = 1")
@@ -231,4 +244,73 @@ class Database:
             count = int(cur.fetchone()[0])
             conn.execute("DELETE FROM event_transitions")
             conn.execute("DELETE FROM events")
+            conn.execute("DELETE FROM family_packets")
             return count
+
+    def insert_family_packet(
+        self,
+        packet_id: str,
+        sender_role: str,
+        recipient_label: str,
+        note: str,
+        packet_data: dict,
+        delivery_channel: str,
+        delivery_status: str,
+    ) -> dict:
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO family_packets (
+                    id, created_at, sender_role, recipient_label, note,
+                    packet_json, delivery_channel, delivery_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    packet_id,
+                    now,
+                    sender_role,
+                    recipient_label,
+                    note,
+                    json.dumps(packet_data),
+                    delivery_channel,
+                    delivery_status,
+                ),
+            )
+        return self.get_family_packet(packet_id)
+
+    def get_family_packet(self, packet_id: str) -> dict | None:
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT * FROM family_packets WHERE id = ?", (packet_id,)).fetchone()
+            if not row:
+                return None
+            d = dict(row)
+            d["packet"] = json.loads(d.pop("packet_json"))
+            return d
+
+    def list_family_packets(self, limit: int = 30) -> list[dict]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM family_packets ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            out = []
+            for row in rows:
+                d = dict(row)
+                d["packet"] = json.loads(d.pop("packet_json"))
+                out.append(d)
+            return out
+
+    def confirm_family_packet_receipt(self, packet_id: str, actor_role: str) -> dict | None:
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT * FROM family_packets WHERE id = ?", (packet_id,)).fetchone()
+            if not row:
+                return None
+            if row["receipt_at"]:
+                return self.get_family_packet(packet_id)
+            conn.execute(
+                "UPDATE family_packets SET delivery_status = ?, receipt_at = ?, receipt_role = ? WHERE id = ?",
+                ("receipt_confirmed", now, actor_role, packet_id),
+            )
+        return self.get_family_packet(packet_id)

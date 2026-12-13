@@ -21,6 +21,9 @@ const state = {
   demoAudioEl: null,
   liveMicActive: false,
   liveMicStream: null,
+  latestAudioAnalysis: null,
+  latestWearableSnapshot: null,
+  familyPackets: [],
 };
 
 function playDemoClipAudio(clipName) {
@@ -80,6 +83,7 @@ function switchView(viewName) {
   if (viewName === "research" && state.token) loadResearchMetrics();
   if (viewName === "wearable-lab" && state.token) initWearableLab();
   if (viewName === "history" && state.token) refreshEventsAndPrefs();
+  if (viewName === "family") renderFamilyPreview();
 }
 
 async function connectSession(token) {
@@ -148,8 +152,18 @@ function connectWebSocket() {
     } else if (payload.type === "preferences_updated") {
       state.preferences = payload.preferences;
       applyPreferences();
+    } else if (payload.type === "family_packet_sent" || payload.type === "family_packet_receipt") {
+      upsertFamilyPacket(payload.packet);
+      renderAll();
     }
   };
+}
+
+function upsertFamilyPacket(pkt) {
+  if (!pkt) return;
+  const idx = state.familyPackets.findIndex((p) => p.id === pkt.id);
+  if (idx >= 0) state.familyPackets[idx] = pkt;
+  else state.familyPackets.unshift(pkt);
 }
 
 function upsertEvent(ev) {
@@ -161,9 +175,14 @@ function upsertEvent(ev) {
 async function refreshEventsAndPrefs() {
   if (!state.token) return;
   try {
-    const [evData, prefData] = await Promise.all([apiFetch("/api/events"), apiFetch("/api/preferences")]);
+    const [evData, prefData, pktData] = await Promise.all([
+      apiFetch("/api/events"),
+      apiFetch("/api/preferences"),
+      apiFetch("/api/family/packets"),
+    ]);
     state.events = evData.events || [];
     state.preferences = prefData.preferences;
+    state.familyPackets = pktData.packets || [];
     applyPreferences();
     renderAll();
   } catch (err) {
@@ -188,6 +207,8 @@ function applyPreferences() {
 function renderAll() {
   renderUserConsole();
   renderCaregiverDashboard();
+  renderFamilyPreview();
+  renderFamilySentList();
   renderHistory();
 }
 
@@ -293,6 +314,112 @@ function renderCaregiverDashboard() {
       }
     });
   });
+
+  const pktContainer = $("#caregiver-packets-list");
+  if (pktContainer) {
+    if (!state.familyPackets.length) {
+      pktContainer.innerHTML = `<div class="card empty-state">No family data packets received yet.</div>`;
+    } else {
+      pktContainer.innerHTML = state.familyPackets.map((pkt) => {
+        const canAckPkt = state.role === "caregiver" && !pkt.receipt_at;
+        const pdata = pkt.packet || {};
+        const evSummary = pdata.latest_event ? `${pdata.latest_event.id} (${pdata.latest_event.state} · ${pdata.latest_event.audio_class})` : "None";
+        const loc = pdata.location?.source === "browser_gps"
+          ? `${pdata.location.lat?.toFixed(4)}, ${pdata.location.lon?.toFixed(4)} (±${pdata.location.accuracy_m || "?"}m)`
+          : (pdata.location?.source || "not included");
+        const bio = pdata.wearable_replay_context?.prediction
+          ? `${pdata.wearable_replay_context.prediction.predicted_label} (${(pdata.wearable_replay_context.prediction.stress_probability * 100).toFixed(1)}%)`
+          : "Not included";
+        return `
+          <article class="card">
+            <div class="alert-header">
+              <span class="status-badge ${pkt.receipt_at ? "safe" : "medium"}">${esc(pkt.delivery_status.toUpperCase().replace(/_/g, " "))}</span>
+              <span class="muted">${esc(pkt.id)} · ${esc(pkt.created_at)}</span>
+            </div>
+            <h3>Packet for ${esc(pkt.recipient_label)}</h3>
+            ${pkt.note ? `<p><strong>Message:</strong> ${esc(pkt.note)}</p>` : ""}
+            <p><strong>Event:</strong> ${esc(evSummary)}</p>
+            <p><strong>Location:</strong> ${esc(loc)}</p>
+            <p><strong>Wearable Context (Replay):</strong> ${esc(bio)}</p>
+            <p><strong>Receipt:</strong> ${pkt.receipt_at ? `Confirmed by ${esc(pkt.receipt_role)} at ${esc(pkt.receipt_at)}` : "Awaiting confirmation"}</p>
+            <button class="btn btn-teal btn-packet-receipt" data-pkt-id="${esc(pkt.id)}" ${canAckPkt ? "" : "disabled"}>
+              Confirm Family Receipt
+            </button>
+          </article>
+        `;
+      }).join("");
+
+      $$(".btn-packet-receipt").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            await apiFetch(`/api/family/packets/${btn.dataset.pktId}/receipt`, { method: "POST" });
+            await refreshEventsAndPrefs();
+          } catch (err) {
+            alert(err.message);
+          }
+        });
+      });
+    }
+  }
+}
+
+function buildFamilySummaryText() {
+  const rec = $("#family-recipient-input")?.value || "Family";
+  const note = $("#family-note-input")?.value || "";
+  const incEv = $("#fam-inc-event")?.checked;
+  const incLoc = $("#fam-inc-location")?.checked;
+  const incBio = $("#fam-inc-biometrics")?.checked;
+  const incPlan = $("#fam-inc-plan")?.checked;
+
+  const lines = [
+    `SILENTGUARD EMERGENCY DATA PACKET (Prototype)`,
+    `To: ${rec}`,
+    `Time: ${new Date().toISOString()}`,
+  ];
+  if (note) lines.push(`Message: ${note}`);
+  if (incEv) {
+    const ev = state.activeEvent || state.events[0];
+    lines.push(ev
+      ? `Event: ${ev.id} | State: ${ev.state} | Audio: ${ev.audio_class} (${ev.audio_rationale})`
+      : `Event: No active emergency event recorded`);
+  }
+  if (incLoc) {
+    const loc = state.gpsLocation;
+    lines.push(loc?.source === "browser_gps"
+      ? `Location (Browser GPS): ${loc.lat?.toFixed(5)}, ${loc.lon?.toFixed(5)} (±${loc.accuracy_m || "?"}m at ${loc.timestamp})`
+      : `Location: ${loc?.source || "unavailable"}`);
+  }
+  if (incBio) {
+    const ws = state.latestWearableSnapshot;
+    lines.push(ws?.prediction
+      ? `Wearable Replay Context (${ws.subject_id}): ${ws.prediction.predicted_label} (stress proxy ${(ws.prediction.stress_probability * 100).toFixed(1)}%, EDA mean ${ws.prediction.derived_features.eda_mean}) [Non-diagnostic]`
+      : `Wearable Replay Context: Not selected`);
+  }
+  if (incPlan && state.preferences) {
+    lines.push(`Support Plan (${state.preferences.supporter_name}): ${state.preferences.support_plan}`);
+  }
+  return lines.join("\n");
+}
+
+function renderFamilyPreview() {
+  const el = $("#family-packet-preview");
+  if (el) el.textContent = buildFamilySummaryText();
+}
+
+function renderFamilySentList() {
+  const el = $("#family-sent-list");
+  if (!el) return;
+  if (!state.familyPackets.length) {
+    el.innerHTML = `<p class="muted">No packets sent yet.</p>`;
+    return;
+  }
+  el.innerHTML = state.familyPackets.map((pkt) => `
+    <div class="results-box">
+      <strong>${esc(pkt.id)}</strong> &rarr; ${esc(pkt.recipient_label)}
+      <span class="status-badge ${pkt.receipt_at ? "safe" : "medium"}">${esc(pkt.delivery_status)}</span>
+      <div class="muted">${esc(pkt.created_at)}${pkt.receipt_at ? ` · Confirmed at ${esc(pkt.receipt_at)}` : ""}</div>
+    </div>
+  `).join("");
 }
 
 function renderHistory() {
@@ -311,6 +438,7 @@ function renderHistory() {
 
 function renderAudioResults(data) {
   const a = data.analysis || data;
+  state.latestAudioAnalysis = a;
   const b = a.baseline;
   const c = a.custom_head;
   const d = a.decision;
@@ -361,6 +489,7 @@ async function fetchWesadWindow() {
   if (!state.token) return;
   try {
     const data = await apiFetch(`/api/wearable/replay/${encodeURIComponent(state.wesadSubject)}/${state.wesadIndex}`);
+    state.latestWearableSnapshot = data;
     state.wesadTotal = data.total_windows;
     $("#wesad-provenance").textContent = `${data.provenance.source} · Window ${data.window_index + 1}/${data.total_windows} · Recorded state: ${data.provenance.recorded_ground_truth_label} (${data.provenance.connectivity})`;
     drawWesadChart(data.signals);
@@ -715,6 +844,76 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#btn-clear-history").addEventListener("click", async () => {
     await apiFetch("/api/events", { method: "DELETE" });
     await refreshEventsAndPrefs();
+  });
+
+  // Family Data Share handlers
+  ["#family-recipient-input", "#family-note-input", "#fam-inc-event", "#fam-inc-location", "#fam-inc-biometrics", "#fam-inc-plan"].forEach((sel) => {
+    $(sel)?.addEventListener("input", renderFamilyPreview);
+    $(sel)?.addEventListener("change", renderFamilyPreview);
+  });
+
+  $("#btn-send-family-packet")?.addEventListener("click", async () => {
+    if (!state.token) {
+      $("#family-send-feedback").textContent = "Connect a User or Research session first.";
+      return;
+    }
+    try {
+      const res = await apiFetch("/api/family/send-packet", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recipient_label: $("#family-recipient-input").value || "Family / Trusted Supporter",
+          note: $("#family-note-input").value || "",
+          include_event: $("#fam-inc-event").checked,
+          include_location: $("#fam-inc-location").checked,
+          include_biometrics: $("#fam-inc-biometrics").checked,
+          include_support_plan: $("#fam-inc-plan").checked,
+          location: state.gpsLocation,
+          wearable_snapshot: state.latestWearableSnapshot,
+          latest_audio_analysis: state.latestAudioAnalysis,
+        }),
+      });
+      $("#family-send-feedback").textContent = `Packet ${res.packet.id} sent (${res.packet.delivery_status}).`;
+      await refreshEventsAndPrefs();
+    } catch (err) {
+      $("#family-send-feedback").textContent = `Send error: ${err.message}`;
+    }
+  });
+
+  $("#btn-copy-family-text")?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(buildFamilySummaryText());
+      $("#family-send-feedback").textContent = "Formatted family summary copied to clipboard.";
+    } catch (err) {
+      $("#family-send-feedback").textContent = `Copy failed: ${err.message}`;
+    }
+  });
+
+  $("#btn-email-family-draft")?.addEventListener("click", () => {
+    const email = encodeURIComponent($("#family-email-input")?.value.trim() || "");
+    const subject = encodeURIComponent("SilentGuard Emergency Data Packet");
+    const body = encodeURIComponent(buildFamilySummaryText());
+    window.location.href = `mailto:${email}?subject=${subject}&body=${body}`;
+  });
+
+  $("#btn-download-family-json")?.addEventListener("click", () => {
+    const payload = {
+      generated_at: new Date().toISOString(),
+      recipient: $("#family-recipient-input").value,
+      note: $("#family-note-input").value,
+      event: $("#fam-inc-event").checked ? (state.activeEvent || state.events[0] || null) : null,
+      location: $("#fam-inc-location").checked ? state.gpsLocation : null,
+      wearable_context: $("#fam-inc-biometrics").checked ? state.latestWearableSnapshot : null,
+      support_plan: $("#fam-inc-plan").checked ? state.preferences : null,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `silentguard_family_packet_${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    $("#family-send-feedback").textContent = "Downloaded JSON packet locally.";
   });
 
   // Countdown tick

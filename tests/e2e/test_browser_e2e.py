@@ -116,6 +116,17 @@ def test_two_session_closed_loop_and_accessibility(live_server):
         page_user.wait_for_function("document.querySelector('#research-content').textContent.includes('LOSO')")
         page_user.screenshot(path=str(SCREENSHOT_DIR / "research_metrics.png"))
 
+        # Family Share view -> send all data -> Caregiver confirms receipt
+        page_user.click('[data-view="family"]')
+        page_user.fill("#family-note-input", "Room 204, moving to exit")
+        page_user.click("#btn-send-family-packet")
+        page_user.wait_for_function("document.querySelector('#family-send-feedback').textContent.includes('pkt_')")
+        page_user.screenshot(path=str(SCREENSHOT_DIR / "family_share.png"))
+
+        page_cg.wait_for_selector(".btn-packet-receipt:not([disabled])")
+        page_cg.click(".btn-packet-receipt")
+        page_user.wait_for_function("document.querySelector('#family-sent-list').textContent.includes('receipt_confirmed')")
+
         # Mobile viewport check (no horizontal overflow)
         page_user.set_viewport_size({"width": 390, "height": 844})
         page_user.click('[data-view="user"]')

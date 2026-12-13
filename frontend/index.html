@@ -23,6 +23,7 @@
         <button class="nav-btn active" data-view="landing" aria-current="page">Overview</button>
         <button class="nav-btn" data-view="user">User Console</button>
         <button class="nav-btn" data-view="caregiver">Supporter</button>
+        <button class="nav-btn" data-view="family">Family Share</button>
         <button class="nav-btn" data-view="audio-lab">Audio Lab</button>
         <button class="nav-btn" data-view="wearable-lab">Wearable Lab</button>
         <button class="nav-btn" data-view="research">Research</button>
@@ -160,6 +161,60 @@
 
       <div id="caregiver-events-list" class="stack" aria-live="polite">
         <div class="card empty-state">Connect with a Caregiver or User session to view live events.</div>
+      </div>
+
+      <h2 style="margin-top:1.5rem;">Received Family Data Packets</h2>
+      <div id="caregiver-packets-list" class="stack" aria-live="polite">
+        <div class="card empty-state">No family data packets received yet.</div>
+      </div>
+    </section>
+
+    <!-- 3B. FAMILY DATA SHARE VIEW -->
+    <section id="view-family" class="view" aria-labelledby="family-title">
+      <div class="section-head">
+        <h1 id="family-title">Send Data Packet to Family / Trusted Supporters</h1>
+        <p>Select which available data (event status, audio classification, consent-based location, wearable replay context, and support plan) to send live to your connected supporter or export to email/messaging.</p>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <h2>1. Choose Data &amp; Recipient</h2>
+          <div class="stack">
+            <div>
+              <label for="family-recipient-input" class="field-label">Family / Supporter Name</label>
+              <input id="family-recipient-input" type="text" maxlength="120" value="Family / Trusted Supporter" />
+            </div>
+            <div>
+              <label for="family-email-input" class="field-label">Family Email (Optional, for Email Draft only)</label>
+              <input id="family-email-input" type="text" maxlength="120" placeholder="family@example.com" />
+            </div>
+            <div>
+              <label for="family-note-input" class="field-label">Personal Message to Family</label>
+              <textarea id="family-note-input" rows="2" maxlength="500" placeholder="Example: Fire alarm detected in hallway; I am moving to the assembly point."></textarea>
+            </div>
+            <label class="checkbox-row"><input type="checkbox" id="fam-inc-event" checked /> Active / Latest Event &amp; Audio Classification</label>
+            <label class="checkbox-row"><input type="checkbox" id="fam-inc-location" checked /> Consent-Based Location (GPS or Unavailable)</label>
+            <label class="checkbox-row"><input type="checkbox" id="fam-inc-biometrics" checked /> Wearable Replay Context (WESAD, Non-Diagnostic)</label>
+            <label class="checkbox-row"><input type="checkbox" id="fam-inc-plan" checked /> Personal Support Plan &amp; Timeout Settings</label>
+          </div>
+
+          <div class="inline-group" style="margin-top:1rem;">
+            <button id="btn-send-family-packet" class="btn btn-primary btn-lg">Send All Selected Data to Family (Live)</button>
+            <button id="btn-copy-family-text" class="btn btn-teal">Copy Summary Text</button>
+            <button id="btn-email-family-draft" class="btn btn-outline">Open Email Draft</button>
+            <button id="btn-download-family-json" class="btn btn-secondary">Download JSON</button>
+          </div>
+          <p id="family-send-feedback" class="feedback-text" aria-live="polite"></p>
+        </article>
+
+        <article class="card">
+          <h2>2. Human-Readable Packet Preview</h2>
+          <div id="family-packet-preview" class="results-box" style="white-space:pre-wrap; font-family:inherit;"></div>
+          <h3 style="margin-top:1rem;">Sent Packets &amp; Delivery Receipt</h3>
+          <div id="family-sent-list" class="stack" aria-live="polite">
+            <p class="muted">No packets sent yet.</p>
+          </div>
+        </article>
       </div>
     </section>
 

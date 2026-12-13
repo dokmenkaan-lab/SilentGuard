@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import FileResponse
@@ -38,6 +39,18 @@ class DemoAudioRequest(BaseModel):
     clip_name: str
     trigger_workflow: bool = True
     location: LocationPayload | None = None
+
+
+class FamilyPacketRequest(BaseModel):
+    recipient_label: str = Field(default="Family / Trusted Supporter", max_length=120)
+    note: str = Field(default="", max_length=500)
+    include_event: bool = True
+    include_location: bool = True
+    include_biometrics: bool = True
+    include_support_plan: bool = True
+    location: LocationPayload | None = None
+    wearable_snapshot: dict | None = None
+    latest_audio_analysis: dict | None = None
 
 
 def get_app_state(request):
@@ -248,6 +261,69 @@ def build_api_router(app_ctx) -> APIRouter:
         if (ev_dir / "wesad_evaluation.json").exists():
             wesad_eval = json.loads((ev_dir / "wesad_evaluation.json").read_text(encoding="utf-8"))
         return {"audio_evaluation": audio_eval, "wesad_evaluation": wesad_eval}
+
+    @api.post("/api/family/send-packet")
+    async def send_family_packet(
+        req: FamilyPacketRequest,
+        role: str = Depends(require_roles("user", "research")),
+    ):
+        prefs = app_ctx.db.get_preferences()
+        events = app_ctx.db.list_events(limit=5)
+        latest_event = events[0] if events else None
+
+        packet_data: dict = {
+            "prototype_disclaimer": "SilentGuard prototype data packet; not a certified medical or emergency dispatch.",
+            "sender_role": role,
+            "recipient_label": req.recipient_label,
+            "user_note": req.note,
+        }
+        if req.include_event:
+            packet_data["latest_event"] = latest_event
+            packet_data["latest_audio_analysis"] = req.latest_audio_analysis
+        if req.include_location:
+            packet_data["location"] = req.location.model_dump() if req.location else {"source": "unavailable"}
+        if req.include_biometrics:
+            packet_data["wearable_replay_context"] = req.wearable_snapshot or {
+                "note": "No wearable replay window selected; WESAD context is optional and non-diagnostic."
+            }
+        if req.include_support_plan:
+            packet_data["support_plan"] = {
+                "supporter_name": prefs.get("supporter_name"),
+                "plan": prefs.get("support_plan"),
+                "response_timeout_sec": prefs.get("response_timeout_sec"),
+            }
+
+        ws_counts = app_ctx.ws_hub.connection_counts()
+        caregiver_online = ws_counts.get("caregiver", 0) > 0
+        delivery_status = "delivered_in_app_ws" if caregiver_online else "stored_awaiting_supporter_connection"
+        packet_id = f"pkt_{uuid.uuid4().hex[:10]}"
+
+        record = app_ctx.db.insert_family_packet(
+            packet_id=packet_id,
+            sender_role=role,
+            recipient_label=req.recipient_label,
+            note=req.note,
+            packet_data=packet_data,
+            delivery_channel="in_app_websocket_and_sqlite",
+            delivery_status=delivery_status,
+        )
+        await app_ctx.ws_hub.broadcast({"type": "family_packet_sent", "packet": record})
+        return {"packet": record}
+
+    @api.get("/api/family/packets")
+    async def list_family_packets(role: str = Depends(require_roles("user", "caregiver", "research"))):
+        return {"packets": app_ctx.db.list_family_packets()}
+
+    @api.post("/api/family/packets/{packet_id}/receipt")
+    async def confirm_family_packet_receipt(
+        packet_id: str,
+        role: str = Depends(require_roles("caregiver")),
+    ):
+        updated = app_ctx.db.confirm_family_packet_receipt(packet_id, actor_role=role)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Family packet not found.")
+        await app_ctx.ws_hub.broadcast({"type": "family_packet_receipt", "packet": updated})
+        return {"packet": updated}
 
     @api.websocket("/ws")
     async def websocket_endpoint(ws: WebSocket, token: str | None = Query(default=None)):
