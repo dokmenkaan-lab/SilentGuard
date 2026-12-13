@@ -130,18 +130,21 @@ def test_real_audio_and_wesad_inference_and_health(client):
     assert rcpt_res.status_code == 200
     assert rcpt_res.json()["packet"]["delivery_status"] == "receipt_confirmed"
 
-    # Continuous listening upload with auto_notify_family=true on genuine fire bell
+    # Continuous listening upload with auto_notify_family=true and consent GPS location
     fire_wav = (REPO_ROOT / "demo_data" / "audio" / "demo_fire_bell_cc0.wav").read_bytes()
+    loc_payload = '{"source":"browser_gps","lat":41.0082,"lon":28.9784,"accuracy_m":12,"timestamp":"2026-12-13T13:40:00Z"}'
     auto_res = client.post(
         "/api/audio/analyze",
         files={"file": ("mic_capture.wav", fire_wav, "audio/wav")},
-        data={"trigger_workflow": "true", "auto_notify_family": "true", "source_mode": "live_microphone"},
+        data={"trigger_workflow": "true", "auto_notify_family": "true", "source_mode": "live_microphone", "location_json": loc_payload},
         headers=user_hdr,
     )
     assert auto_res.status_code == 200
     assert auto_res.json()["family_notified"] is True
+    assert auto_res.json()["event"]["location_lat"] == 41.0082
     pkts = client.get("/api/family/packets", headers=cg_hdr).json()["packets"]
-    assert any("AUTO-ALERT" in p["note"] for p in pkts)
+    auto_pkts = [p for p in pkts if "AUTO-ALERT" in p["note"]]
+    assert auto_pkts and auto_pkts[0]["packet"]["location"]["lon"] == 28.9784
 
     # Notification ledger honestly records failed in_app_ws when no caregiver WS is connected
     ev_id2 = auto_res.json()["event"]["id"]

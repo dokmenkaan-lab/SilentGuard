@@ -201,10 +201,15 @@ def build_api_router(app_ctx) -> APIRouter:
                 )
                 await app_ctx.ws_hub.broadcast({"type": "family_packet_sent", "packet": pkt_rec})
                 if prefs.get("family_webhook_url"):
+                    loc_str = (
+                        f" | Location: {loc['lat']:.5f},{loc['lon']:.5f} (https://maps.google.com/?q={loc['lat']},{loc['lon']})"
+                        if loc and loc.get("source") == "browser_gps" and loc.get("lat") is not None
+                        else " | Location: unavailable"
+                    )
                     await send_webhook_notification(
                         prefs["family_webhook_url"],
                         title="SilentGuard Emergency Detected",
-                        message=f"Continuous monitor detected {analysis['decision']['final_class']} (Event {event['id']}).",
+                        message=f"Continuous monitor detected {analysis['decision']['final_class']} (Event {event['id']}){loc_str}",
                     )
 
         return {"analysis": analysis, "event": event, "deduplicated": deduplicated, "family_notified": family_notified}

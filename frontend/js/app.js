@@ -819,9 +819,10 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // GPS consent
-  $("#btn-share-gps").addEventListener("click", () => {
+  function requestBrowserGps() {
     if (!navigator.geolocation) {
       $("#gps-status").textContent = "Geolocation not supported by browser; remaining unavailable.";
+      if ($("#center-gps-status")) $("#center-gps-status").textContent = "Location: unsupported";
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -833,17 +834,24 @@ document.addEventListener("DOMContentLoaded", () => {
           accuracy_m: Math.round(pos.coords.accuracy),
           timestamp: new Date(pos.timestamp).toISOString(),
         };
-        $("#gps-status").textContent = `Browser GPS active: ${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)} (±${Math.round(pos.coords.accuracy)}m)`;
+        const msg = `Browser GPS active: ${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)} (±${Math.round(pos.coords.accuracy)}m)`;
+        $("#gps-status").textContent = msg;
+        if ($("#center-gps-status")) $("#center-gps-status").textContent = msg;
       },
       (err) => {
         state.gpsLocation = { source: "unavailable" };
-        $("#gps-status").textContent = `GPS permission denied/unavailable (${err.message}). Alerts still work normally.`;
+        const msg = `GPS permission denied/unavailable (${err.message}). Alerts still work normally.`;
+        $("#gps-status").textContent = msg;
+        if ($("#center-gps-status")) $("#center-gps-status").textContent = "Location: unavailable";
       }
     );
-  });
+  }
+  $("#btn-share-gps").addEventListener("click", requestBrowserGps);
+  $("#btn-center-gps")?.addEventListener("click", requestBrowserGps);
   $("#btn-clear-gps").addEventListener("click", () => {
     state.gpsLocation = { source: "unavailable" };
     $("#gps-status").textContent = "Location status: unavailable";
+    if ($("#center-gps-status")) $("#center-gps-status").textContent = "Location: unavailable";
   });
 
   // Audio Lab
@@ -914,6 +922,7 @@ document.addEventListener("DOMContentLoaded", () => {
     fd.append("share_with_family", $("#center-share-hearing")?.checked ? "true" : "false");
     fd.append("auto_notify_family", $("#center-auto-notify-family")?.checked ? "true" : "false");
     fd.append("source_mode", "live_microphone");
+    fd.append("location_json", JSON.stringify(state.gpsLocation || { source: "unavailable" }));
     const res = await apiFetch("/api/audio/analyze", { method: "POST", body: fd });
     renderAudioResults(res);
     if ($("#center-mic-status") && state.liveMicActive) {
