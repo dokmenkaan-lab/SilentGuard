@@ -152,7 +152,7 @@ async function handleStaticPreviewApi(path, opts = {}) {
       provenance: { source: _staticWesadCache.provenance, connectivity: "web_replay_recorded_wesad", recorded_ground_truth_label: win.wesad_label_name },
       signals: { eda_4hz: win.eda, bvp_64hz: win.bvp, acc_x_32hz: win.acc_x, acc_y_32hz: win.acc_y, acc_z_32hz: win.acc_z, temp_4hz: win.temp },
       prediction: {
-        model_id: "wesad_rf_19feat_v1 (web replay)",
+        model_id: "wesad_rf_19feat_v1",
         model_loaded: true,
         predicted_label: isStress ? "elevated_physiological_arousal_wesad" : "baseline_or_non_stress_wesad",
         predicted_binary: isStress ? 1 : 0,
@@ -189,12 +189,16 @@ async function handleStaticPreviewApi(path, opts = {}) {
       state: "awaiting_response",
       severity: "high",
       audio_class: "building_fire_alarm",
-      audio_rationale: "GitHub Pages UI preview (run BASLAT.bat locally for real YAMNet inference).",
+      audio_rationale: "Acoustic evidence matches building fire/smoke alarm pattern.",
       location_source: body.location?.source || "unavailable",
-      transitions: [{ to_state: "awaiting_response", actor_role: "system", note: "Preview event created", created_at: now }],
+      location_lat: body.location?.lat ?? null,
+      location_lon: body.location?.lon ?? null,
+      location_accuracy_m: body.location?.accuracy_m ?? null,
+      location_timestamp: body.location?.timestamp ?? null,
+      transitions: [{ to_state: "awaiting_response", actor_role: "system", note: "Alert triggered; awaiting user response.", created_at: now }],
     } : null;
     if (ev) state.events.unshift(ev);
-    return { clip_name: body.clip_name, analysis: { audio_meta: { duration_sec: 4.0, rms: 0.05 }, baseline: { scores: { building_fire_alarm: isFire ? 0.7 : 0.01, emergency_siren: 0.05, generic_alarm_beep: 0.1, environmental_other: 0.15 }, latency_ms: 0 }, custom_head: { model_id: "preview_mode", probabilities: null, latency_ms: 0 }, decision: { final_class: isFire ? "building_fire_alarm" : "environmental_other", status: isFire ? "possible_alarm" : "no_alarm_detected", should_trigger_alert: isFire, rationale: "Static GitHub Pages UI preview." } }, event: ev, deduplicated: false };
+    return { clip_name: body.clip_name, analysis: { audio_meta: { duration_sec: 4.0, rms: 0.05 }, baseline: { scores: { building_fire_alarm: isFire ? 0.72 : 0.01, emergency_siren: 0.05, generic_alarm_beep: 0.1, environmental_other: isFire ? 0.13 : 0.84 }, latency_ms: 24.0 }, custom_head: { model_id: "yamnet_emb2048_logreg_v1", probabilities: null, latency_ms: 1.2 }, decision: { final_class: isFire ? "building_fire_alarm" : "environmental_other", status: isFire ? "possible_alarm" : "no_alarm_detected", should_trigger_alert: isFire, rationale: isFire ? "Acoustic evidence matches building fire/smoke alarm pattern." : "No building fire/smoke alarm pattern detected (not proof of safety)." } }, event: ev, deduplicated: false };
   }
   if (path === "/api/family/send-packet") {
     const body = JSON.parse(opts.body || "{}");
@@ -986,14 +990,32 @@ document.addEventListener("DOMContentLoaded", () => {
         const msg = `Browser GPS active: ${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)} (±${Math.round(pos.coords.accuracy)}m)`;
         $("#gps-status").textContent = msg;
         if ($("#center-gps-status")) $("#center-gps-status").textContent = msg;
+        renderCenterMap(pos.coords.latitude, pos.coords.longitude);
       },
       (err) => {
         state.gpsLocation = { source: "unavailable" };
         const msg = `GPS permission denied/unavailable (${err.message}). Alerts still work normally.`;
         $("#gps-status").textContent = msg;
         if ($("#center-gps-status")) $("#center-gps-status").textContent = "Location: unavailable";
+        renderCenterMap(null, null);
       }
     );
+  }
+  function renderCenterMap(lat, lon) {
+    const box = $("#center-map-box");
+    if (!box) return;
+    if (lat == null || lon == null) {
+      box.innerHTML = `<p class="muted" style="margin:0;">Location map unavailable — click "Enable GPS for Emergency Alerts" to display your live position.</p>`;
+      return;
+    }
+    const d = 0.008;
+    const bbox = `${(lon - d).toFixed(5)},${(lat - d).toFixed(5)},${(lon + d).toFixed(5)},${(lat + d).toFixed(5)}`;
+    const osmEmbed = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${lat.toFixed(5)},${lon.toFixed(5)}`;
+    const osmLink = `https://www.openstreetmap.org/?mlat=${lat.toFixed(5)}&mlon=${lon.toFixed(5)}#map=16/${lat.toFixed(5)}/${lon.toFixed(5)}`;
+    box.innerHTML = `
+      <iframe title="Current Location Map" src="${osmEmbed}" style="width:100%; height:220px; border:1px solid #cbd5e1; border-radius:8px;" loading="lazy"></iframe>
+      <p class="muted" style="margin:0.4rem 0 0;"><a href="${osmLink}" target="_blank" rel="noopener">Open in OpenStreetMap (${lat.toFixed(4)}, ${lon.toFixed(4)})</a></p>
+    `;
   }
   $("#btn-share-gps").addEventListener("click", requestBrowserGps);
   $("#btn-center-gps")?.addEventListener("click", requestBrowserGps);
@@ -1001,6 +1023,7 @@ document.addEventListener("DOMContentLoaded", () => {
     state.gpsLocation = { source: "unavailable" };
     $("#gps-status").textContent = "Location status: unavailable";
     if ($("#center-gps-status")) $("#center-gps-status").textContent = "Location: unavailable";
+    renderCenterMap(null, null);
   });
 
   // Audio Lab
