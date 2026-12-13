@@ -842,9 +842,16 @@ document.addEventListener("DOMContentLoaded", () => {
     fd.append("file", wavBlob, "mic_capture.wav");
     fd.append("trigger_workflow", "true");
     fd.append("share_with_family", $("#center-share-hearing")?.checked ? "true" : "false");
+    fd.append("auto_notify_family", $("#center-auto-notify-family")?.checked ? "true" : "false");
     fd.append("source_mode", "live_microphone");
     const res = await apiFetch("/api/audio/analyze", { method: "POST", body: fd });
     renderAudioResults(res);
+    if ($("#center-mic-status") && state.liveMicActive) {
+      const dec = res.analysis.decision;
+      $("#center-mic-status").textContent = dec.should_trigger_alert
+        ? `EMERGENCY DETECTED (${dec.final_class}) -> ${res.family_notified ? "Family Notified!" : "Alert Active"}`
+        : `Continuous listening: ${dec.final_class} (no emergency)`;
+    }
     await refreshEventsAndPrefs();
     return res;
   }
@@ -1059,8 +1066,8 @@ document.addEventListener("DOMContentLoaded", () => {
     $("#btn-mic-live-toggle")?.click();
     setTimeout(() => {
       const btn = $("#btn-center-mic-toggle");
-      if (btn) btn.textContent = state.liveMicActive ? "Stop Live Listening" : "Start Live Listening";
-      if ($("#center-mic-status")) $("#center-mic-status").textContent = state.liveMicActive ? "Center listening live (3s loop)..." : "Center mic idle.";
+      if (btn) btn.textContent = state.liveMicActive ? "Stop Continuous Listening" : "Start Continuous Emergency Listening";
+      if ($("#center-mic-status") && !state.liveMicActive) $("#center-mic-status").textContent = "Center mic idle.";
     }, 200);
   });
 

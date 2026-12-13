@@ -129,3 +129,16 @@ def test_real_audio_and_wesad_inference_and_health(client):
     rcpt_res = client.post(f"/api/family/packets/{pkt_id}/receipt", headers=cg_hdr)
     assert rcpt_res.status_code == 200
     assert rcpt_res.json()["packet"]["delivery_status"] == "receipt_confirmed"
+
+    # Continuous listening upload with auto_notify_family=true on genuine fire bell
+    fire_wav = (REPO_ROOT / "demo_data" / "audio" / "demo_fire_bell_cc0.wav").read_bytes()
+    auto_res = client.post(
+        "/api/audio/analyze",
+        files={"file": ("mic_capture.wav", fire_wav, "audio/wav")},
+        data={"trigger_workflow": "true", "auto_notify_family": "true", "source_mode": "live_microphone"},
+        headers=user_hdr,
+    )
+    assert auto_res.status_code == 200
+    assert auto_res.json()["family_notified"] is True
+    pkts = client.get("/api/family/packets", headers=cg_hdr).json()["packets"]
+    assert any("AUTO-ALERT" in p["note"] for p in pkts)

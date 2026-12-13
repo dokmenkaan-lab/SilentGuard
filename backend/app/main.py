@@ -12,6 +12,7 @@ from backend.app.audio.classifier import AudioAnalyzer
 from backend.app.biometrics.predictor import BiometricPredictor
 from backend.app.core.config import Settings, get_settings
 from backend.app.decision.state_machine import EventEngine
+from backend.app.notifications.webhook import send_webhook_notification
 from backend.app.notifications.ws_hub import WebSocketHub
 from backend.app.storage.db import Database
 from backend.app.wearable.replay_adapter import WesadReplayAdapter
@@ -75,8 +76,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             while not stop_flag.is_set():
                 try:
                     escalated = ctx.event_engine.check_overdue_events()
-                    for ev in escalated:
-                        await ctx.ws_hub.broadcast({"type": "supporter_notified", "event": ev})
+                    if escalated:
+                        prefs = ctx.db.get_preferences()
+                        wh_url = prefs.get("family_webhook_url", "")
+                        for ev in escalated:
+                            await ctx.ws_hub.broadcast({"type": "supporter_notified", "event": ev})
+                            if wh_url:
+                                await send_webhook_notification(
+                                    wh_url,
+                                    title="SilentGuard Timeout Escalation",
+                                    message=f"Event {ev['id']} ({ev['audio_class']}): No user response before timeout; supporter notified.",
+                                )
                 except Exception:
                     pass
                 try:

@@ -41,6 +41,7 @@ class DemoAudioRequest(BaseModel):
     clip_name: str
     trigger_workflow: bool = True
     share_with_family: bool = False
+    auto_notify_family: bool = False
     location: LocationPayload | None = None
 
 
@@ -110,6 +111,7 @@ def build_api_router(app_ctx) -> APIRouter:
         file: UploadFile = File(...),
         trigger_workflow: bool = Form(default=True),
         share_with_family: bool = Form(default=False),
+        auto_notify_family: bool = Form(default=False),
         source_mode: str = Form(default="upload_or_mic"),
         location_json: str | None = Form(default=None),
         role: str = Depends(require_roles("user", "research")),
@@ -145,13 +147,36 @@ def build_api_router(app_ctx) -> APIRouter:
 
         event = None
         deduplicated = False
+        family_notified = False
         if trigger_workflow and analysis["decision"]["should_trigger_alert"]:
             event, deduplicated = app_ctx.event_engine.create_or_dedup_event(
                 analysis, actor_role=role, location=loc
             )
             await app_ctx.ws_hub.broadcast({"type": "event_created" if not deduplicated else "event_updated", "event": event})
 
-        return {"analysis": analysis, "event": event, "deduplicated": deduplicated}
+            if auto_notify_family and not deduplicated:
+                family_notified = True
+                await app_ctx.ws_hub.broadcast({"type": "supporter_notified", "event": event})
+                prefs = app_ctx.db.get_preferences()
+                pkt_id = f"pkt_{uuid.uuid4().hex[:10]}"
+                pkt_rec = app_ctx.db.insert_family_packet(
+                    packet_id=pkt_id,
+                    sender_role=role,
+                    recipient_label=prefs.get("supporter_name", "Family / Trusted Supporter"),
+                    note=f"AUTO-ALERT: Continuous listener detected {analysis['decision']['final_class']}.",
+                    packet_data={"latest_event": event, "location": loc or {"source": "unavailable"}},
+                    delivery_channel="in_app_websocket_and_sqlite",
+                    delivery_status="delivered_in_app_ws" if app_ctx.ws_hub.connection_counts().get("caregiver", 0) > 0 else "stored_awaiting_supporter_connection",
+                )
+                await app_ctx.ws_hub.broadcast({"type": "family_packet_sent", "packet": pkt_rec})
+                if prefs.get("family_webhook_url"):
+                    await send_webhook_notification(
+                        prefs["family_webhook_url"],
+                        title="SilentGuard Emergency Detected",
+                        message=f"Continuous monitor detected {analysis['decision']['final_class']} (Event {event['id']}).",
+                    )
+
+        return {"analysis": analysis, "event": event, "deduplicated": deduplicated, "family_notified": family_notified}
 
     @api.post("/api/audio/analyze-demo")
     async def analyze_demo_clip(
