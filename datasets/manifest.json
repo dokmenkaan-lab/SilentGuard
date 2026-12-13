@@ -1,0 +1,7 @@
+{
+  "schema_version": "1.0.0",
+  "updated_at": "2026-12-13T14:00:00+03:00",
+  "data_dir_default": "../silentguard_data",
+  "sources": [],
+  "notes": "Populated by scripts/download_datasets/ as verified sources are acquired and checksummed."
+}
