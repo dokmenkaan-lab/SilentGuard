@@ -5,7 +5,7 @@ set "ROOT=%~dp0"
 cd /d "%ROOT%"
 
 echo ==================================================
-echo   SilentGuard - Kurulum (Team Twinovate)
+echo   SilentGuard - Kurulum (Team TwinCoreCrew)
 echo ==================================================
 
 python --version >nul 2>&1

@@ -1,7 +1,7 @@
 # BlindSpot Hackathon 2026 — Submission Checklist & Draft
 
 ## Metadata
-- **Team Name**: Team Twinovate
+- **Team Name**: Team TwinCoreCrew
 - **Project Title**: SilentGuard
 - **Selected Track**: Wildcard (also aligned with *Bad defaults at scale*)
 - **Kickoff Connection (*After the Headlines*)**: Connects post-disaster disability communication gaps (6 Feb 2023 Türkiye earthquakes) to the ongoing neglect of closed-loop building emergency alerts for deaf, hard-of-hearing, and autistic people.

@@ -104,7 +104,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="SilentGuard API",
-        description="Inclusive closed-loop emergency notification & response prototype (Team Twinovate).",
+        description="Inclusive closed-loop emergency notification & response prototype (Team TwinCoreCrew).",
         version="1.0.0",
         lifespan=lifespan,
     )

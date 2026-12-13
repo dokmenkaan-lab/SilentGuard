@@ -1,4 +1,4 @@
-# SilentGuard — Execution Plan (Team Twinovate)
+# SilentGuard — Execution Plan (Team TwinCoreCrew)
 
 Target Deadline: Sun 13 Dec 2026, 06:00 AoE (21:00 TRT).
 Work paced with breaks/meals protected and 2–3 hours reserved at the end for clean-room tests, demo recording, repo audit, and submission buffer.

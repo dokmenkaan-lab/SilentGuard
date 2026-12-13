@@ -18,7 +18,7 @@ Primary Verified Source: https://blindspothack.io/
 - **AI & Prior Code Policy**:
   - AI tools are welcome; must declare which tools were used and how.
   - Prior code is allowed ONLY if declared; only new work built during the event is scored. Hiding prior code disqualifies.
-  - **Team Twinovate Rule**: Fresh repository initialized 2026-12-13. No prior TÜBİTAK or mentor code/weights/datasets imported.
+  - **Team TwinCoreCrew Rule**: Fresh repository initialized 2026-12-13. No prior TÜBİTAK or mentor code/weights/datasets imported.
 - **Gate Question & Judging Criteria**:
   - Gate: *"Has this team made a defensible case that the problem matters? If their tool worked perfectly and were widely adopted, would the world be meaningfully better?"*
   - Criteria: **Importance**, **Neglectedness**, **Build** (working code), **Honesty** (claims match evidence, state limitations). Tiebreak: *"Would this exist if you hadn't built it?"*

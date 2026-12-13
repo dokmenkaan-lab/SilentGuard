@@ -1,4 +1,4 @@
-# SilentGuard — Team Twinovate
+# SilentGuard — Team TwinCoreCrew
 
 **Closing the emergency communication loop for deaf, hard-of-hearing, and autistic people.**
 
