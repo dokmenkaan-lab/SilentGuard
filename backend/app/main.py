@@ -64,6 +64,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # Warm up YAMNet once at startup so first /api/audio/analyze request is fast
+        try:
+            await asyncio.to_thread(ctx.audio_analyzer.yamnet.load)
+        except Exception:
+            pass
         stop_flag = asyncio.Event()
 
         async def _timeout_watcher():
