@@ -20,6 +20,6 @@ jobs:
           pip install fastapi uvicorn[standard] websockets python-multipart pydantic pydantic-settings numpy scipy scikit-learn joblib soundfile pytest httpx python-dotenv
       - name: Run unit tests (state machine & SQLite persistence)
         run: |
-          pytest -v tests/unit
+          python -m pytest -v tests/unit
       # Note: Full ML integration tests (tests/integration) require TensorFlow + YAMNet Hub cache
       # and Playwright E2E tests (tests/e2e) require Chromium; run locally via SISTEM_TESTI.bat.
