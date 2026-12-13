@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from backend.app.audio.preprocessing import AudioValidationError
 from backend.app.decision.state_machine import InvalidTransitionError
+from backend.app.notifications.webhook import is_valid_webhook_url, send_webhook_notification
 from backend.app.security.auth import get_current_role, require_roles, resolve_role
 
 router = APIRouter()
@@ -25,6 +26,7 @@ class PreferencesUpdate(BaseModel):
     supporter_name: str | None = Field(default=None, max_length=100)
     support_plan: str | None = Field(default=None, max_length=500)
     gps_consent: bool | None = None
+    family_webhook_url: str | None = Field(default=None, max_length=300)
 
 
 class LocationPayload(BaseModel):
@@ -228,7 +230,13 @@ def build_api_router(app_ctx) -> APIRouter:
         except InvalidTransitionError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         await app_ctx.ws_hub.broadcast({"type": "supporter_notified", "event": ev})
-        return {"event": ev}
+        prefs = app_ctx.db.get_preferences()
+        webhook_res = await send_webhook_notification(
+            prefs.get("family_webhook_url", ""),
+            title="SilentGuard Help Requested",
+            message=f"Event {ev['id']} ({ev['audio_class']}): User requested help.",
+        )
+        return {"event": ev, "webhook": webhook_res}
 
     @api.post("/api/events/{event_id}/caregiver-receipt")
     async def caregiver_receipt(event_id: str, role: str = Depends(require_roles("caregiver"))):
@@ -270,7 +278,10 @@ def build_api_router(app_ctx) -> APIRouter:
         body: PreferencesUpdate,
         role: str = Depends(require_roles("user", "research")),
     ):
-        prefs = app_ctx.db.update_preferences(body.model_dump(exclude_none=True))
+        updates = body.model_dump(exclude_none=True)
+        if "family_webhook_url" in updates and not is_valid_webhook_url(updates["family_webhook_url"]):
+            raise HTTPException(status_code=400, detail="Webhook URL must start with https:// (or be blank).")
+        prefs = app_ctx.db.update_preferences(updates)
         await app_ctx.ws_hub.broadcast({"type": "preferences_updated", "preferences": prefs})
         return {"preferences": prefs}
 
@@ -346,7 +357,12 @@ def build_api_router(app_ctx) -> APIRouter:
             delivery_status=delivery_status,
         )
         await app_ctx.ws_hub.broadcast({"type": "family_packet_sent", "packet": record})
-        return {"packet": record}
+        webhook_res = await send_webhook_notification(
+            prefs.get("family_webhook_url", ""),
+            title=f"SilentGuard Packet for {req.recipient_label}",
+            message=req.note or f"New emergency data packet {packet_id} sent.",
+        )
+        return {"packet": record, "webhook": webhook_res}
 
     @api.get("/api/family/packets")
     async def list_family_packets(role: str = Depends(require_roles("user", "caregiver", "research"))):

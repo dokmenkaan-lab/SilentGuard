@@ -217,7 +217,11 @@
     <section id="view-family" class="view" aria-labelledby="family-title">
       <div class="section-head">
         <h1 id="family-title">Family Portal (Connected to Center)</h1>
-        <p>Live view of what the User's Center is listening to and hearing right now, plus two-way messaging and full emergency data packet sharing.</p>
+        <p>Live view of what the User's Center is listening to and hearing right now, plus two-way messaging, browser push alerts, WhatsApp/Telegram sharing, and full emergency data packets (no email required).</p>
+        <div class="inline-group" style="margin-top:0.5rem;">
+          <button id="btn-enable-desktop-notify" class="btn btn-teal" type="button">Enable Browser Desktop Alerts</button>
+          <span id="desktop-notify-status" class="feedback-text" aria-live="polite" style="margin:0;">Desktop alerts: default</span>
+        </div>
       </div>
 
       <div class="grid-2">
@@ -272,9 +276,11 @@
 
           <div class="inline-group" style="margin-top:1rem;">
             <button id="btn-send-family-packet" class="btn btn-primary btn-lg">Send All Selected Data to Family (Live)</button>
-            <button id="btn-copy-family-text" class="btn btn-teal">Copy Summary Text</button>
-            <button id="btn-email-family-draft" class="btn btn-outline">Open Email Draft</button>
-            <button id="btn-download-family-json" class="btn btn-secondary">Download JSON</button>
+            <button id="btn-whatsapp-family" class="btn btn-teal" type="button">Send via WhatsApp</button>
+            <button id="btn-telegram-family" class="btn btn-outline" type="button">Send via Telegram</button>
+            <button id="btn-native-share-family" class="btn btn-outline" type="button">Device Share</button>
+            <button id="btn-copy-family-text" class="btn btn-secondary" type="button">Copy Summary Text</button>
+            <button id="btn-download-family-json" class="btn btn-secondary" type="button">Download JSON</button>
           </div>
           <p id="family-send-feedback" class="feedback-text" aria-live="polite"></p>
         </article>
@@ -422,6 +428,10 @@
             <div>
               <label for="pref-plan" class="field-label">Personal Support Plan</label>
               <textarea id="pref-plan" rows="3" maxlength="500"></textarea>
+            </div>
+            <div>
+              <label for="pref-webhook" class="field-label">Optional Mobile Push Webhook (ntfy.sh / Discord HTTPS, no email needed)</label>
+              <input type="text" id="pref-webhook" maxlength="300" placeholder="https://ntfy.sh/your-private-family-topic" />
             </div>
             <button type="submit" class="btn btn-primary">Save Preferences</button>
           </form>

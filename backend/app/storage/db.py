@@ -73,6 +73,7 @@ class Database:
                     supporter_name TEXT NOT NULL DEFAULT 'Trusted Supporter',
                     support_plan TEXT NOT NULL DEFAULT 'Check visual prompt; if no response in 20s, notify supporter and verify safety.',
                     gps_consent INTEGER NOT NULL DEFAULT 0,
+                    family_webhook_url TEXT NOT NULL DEFAULT '',
                     updated_at TEXT NOT NULL
                 );
 
@@ -114,6 +115,9 @@ class Database:
                     "INSERT INTO preferences (id, updated_at) VALUES (1, ?)",
                     (utc_now_iso(),),
                 )
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(preferences)").fetchall()}
+            if "family_webhook_url" not in cols:
+                conn.execute("ALTER TABLE preferences ADD COLUMN family_webhook_url TEXT NOT NULL DEFAULT ''")
 
     def get_preferences(self) -> dict:
         with self._lock, self._connect() as conn:
@@ -134,6 +138,7 @@ class Database:
             "supporter_name",
             "support_plan",
             "gps_consent",
+            "family_webhook_url",
         }
         filtered = {k: v for k, v in updates.items() if k in allowed}
         if not filtered:

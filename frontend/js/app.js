@@ -160,6 +160,15 @@ function connectWebSocket() {
       applyPreferences();
     } else if (payload.type === "family_packet_sent" || payload.type === "family_packet_receipt") {
       upsertFamilyPacket(payload.packet);
+      if (payload.type === "family_packet_sent" && state.role === "caregiver") {
+        notifyFamilyDesktop("SilentGuard Family Packet", `${payload.packet.recipient_label}: ${payload.packet.note || "New emergency packet"}`);
+      }
+      renderAll();
+    } else if (payload.type === "supporter_notified") {
+      upsertEvent(payload.event);
+      if (state.role === "caregiver") {
+        notifyFamilyDesktop("SilentGuard Emergency Alert", `${payload.event.audio_class}: Supporter attention requested.`);
+      }
       renderAll();
     } else if (payload.type === "hearing_update") {
       if (payload.hearing) state.hearingLogs.unshift(payload.hearing);
@@ -167,6 +176,9 @@ function connectWebSocket() {
       renderCenterAndFamily();
     } else if (payload.type === "center_message") {
       if (payload.message) state.centerMessages.unshift(payload.message);
+      if (state.role === "caregiver" && payload.message?.sender_role !== "caregiver") {
+        notifyFamilyDesktop("SilentGuard Center Message", payload.message.message);
+      }
       renderCenterAndFamily();
     } else if (payload.type === "hearing_logs_cleared") {
       state.hearingLogs = [];
@@ -235,6 +247,15 @@ function applyPreferences() {
   $("#pref-timeout").value = p.response_timeout_sec || 20;
   $("#pref-supporter").value = p.supporter_name || "Trusted Supporter";
   $("#pref-plan").value = p.support_plan || "";
+  if ($("#pref-webhook")) $("#pref-webhook").value = p.family_webhook_url || "";
+}
+
+function notifyFamilyDesktop(title, body) {
+  if ("Notification" in window && Notification.permission === "granted") {
+    try {
+      new Notification(title, { body });
+    } catch (_) {}
+  }
 }
 
 function renderAll() {
@@ -923,6 +944,7 @@ document.addEventListener("DOMContentLoaded", () => {
           response_timeout_sec: Number($("#pref-timeout").value),
           supporter_name: $("#pref-supporter").value,
           support_plan: $("#pref-plan").value,
+          family_webhook_url: $("#pref-webhook")?.value.trim() || "",
         }),
       });
       state.preferences = res.preferences;
@@ -966,11 +988,41 @@ document.addEventListener("DOMContentLoaded", () => {
           latest_audio_analysis: state.latestAudioAnalysis,
         }),
       });
-      $("#family-send-feedback").textContent = `Packet ${res.packet.id} sent (${res.packet.delivery_status}).`;
+      const wh = res.webhook?.configured ? ` | Webhook: ${res.webhook.status}` : "";
+      $("#family-send-feedback").textContent = `Packet ${res.packet.id} sent (${res.packet.delivery_status}${wh}).`;
       await refreshEventsAndPrefs();
     } catch (err) {
       $("#family-send-feedback").textContent = `Send error: ${err.message}`;
     }
+  });
+
+  $("#btn-enable-desktop-notify")?.addEventListener("click", async () => {
+    if (!("Notification" in window)) {
+      $("#desktop-notify-status").textContent = "Browser desktop notifications unsupported.";
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    $("#desktop-notify-status").textContent = `Desktop alerts: ${perm}`;
+  });
+
+  $("#btn-whatsapp-family")?.addEventListener("click", () => {
+    const text = encodeURIComponent(buildFamilySummaryText());
+    window.open(`https://wa.me/?text=${text}`, "_blank", "noopener");
+  });
+
+  $("#btn-telegram-family")?.addEventListener("click", () => {
+    const text = encodeURIComponent(buildFamilySummaryText());
+    window.open(`https://t.me/share/url?url=${encodeURIComponent(location.origin)}&text=${text}`, "_blank", "noopener");
+  });
+
+  $("#btn-native-share-family")?.addEventListener("click", async () => {
+    if (!navigator.share) {
+      $("#family-send-feedback").textContent = "Native OS share unsupported here; use WhatsApp, Telegram, or Copy Text.";
+      return;
+    }
+    try {
+      await navigator.share({ title: "SilentGuard Emergency Packet", text: buildFamilySummaryText() });
+    } catch (_) {}
   });
 
   $("#btn-copy-family-text")?.addEventListener("click", async () => {
@@ -980,13 +1032,6 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch (err) {
       $("#family-send-feedback").textContent = `Copy failed: ${err.message}`;
     }
-  });
-
-  $("#btn-email-family-draft")?.addEventListener("click", () => {
-    const email = encodeURIComponent($("#family-email-input")?.value.trim() || "");
-    const subject = encodeURIComponent("SilentGuard Emergency Data Packet");
-    const body = encodeURIComponent(buildFamilySummaryText());
-    window.location.href = `mailto:${email}?subject=${subject}&body=${body}`;
   });
 
   $("#btn-download-family-json")?.addEventListener("click", () => {
