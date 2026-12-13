@@ -1,0 +1,264 @@
+"""FastAPI routes for SilentGuard API and WebSocket."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect, status
+from pydantic import BaseModel, Field
+
+from backend.app.audio.preprocessing import AudioValidationError
+from backend.app.decision.state_machine import InvalidTransitionError
+from backend.app.security.auth import get_current_role, require_roles, resolve_role
+
+router = APIRouter()
+
+
+class PreferencesUpdate(BaseModel):
+    visual_alert: bool | None = None
+    vibration_alert: bool | None = None
+    audio_chime: bool | None = None
+    large_text: bool | None = None
+    reduced_motion: bool | None = None
+    response_timeout_sec: int | None = Field(default=None, ge=5, le=300)
+    supporter_name: str | None = Field(default=None, max_length=100)
+    support_plan: str | None = Field(default=None, max_length=500)
+    gps_consent: bool | None = None
+
+
+class LocationPayload(BaseModel):
+    source: str = "unavailable"
+    lat: float | None = None
+    lon: float | None = None
+    accuracy_m: float | None = None
+    timestamp: str | None = None
+
+
+class DemoAudioRequest(BaseModel):
+    clip_name: str
+    trigger_workflow: bool = True
+    location: LocationPayload | None = None
+
+
+def get_app_state(request):
+    return request.app.state.sg
+
+
+@router.get("/health")
+async def health(ws_hub=None):
+    # Note: actual implementation injected via app.state in main.py; see /api/health below
+    return {"status": "ok"}
+
+
+def build_api_router(app_ctx) -> APIRouter:
+    api = APIRouter()
+
+    @api.get("/health")
+    async def health_check():
+        return {
+            "status": "ok",
+            "service": "SilentGuard",
+            "prototype_disclaimer": "Research & hackathon prototype only; not a certified life-safety or medical device.",
+            "audio": app_ctx.audio_analyzer.health_status(),
+            "biometrics": app_ctx.biometric_predictor.health_status(),
+            "websocket_connections": app_ctx.ws_hub.connection_counts(),
+            "active_events_count": len(app_ctx.db.get_active_events()),
+        }
+
+    @api.get("/api/auth/session")
+    async def check_session(role: str = Depends(get_current_role)):
+        return {"authenticated": True, "role": role}
+
+    @api.get("/api/demo/clips")
+    async def list_demo_clips(role: str = Depends(require_roles("user", "research", "caregiver"))):
+        audio_dir = app_ctx.settings.demo_data_dir / "audio"
+        clips = sorted(p.name for p in audio_dir.glob("*.wav")) if audio_dir.exists() else []
+        return {"clips": clips}
+
+    @api.post("/api/audio/analyze")
+    async def analyze_audio_upload(
+        file: UploadFile = File(...),
+        trigger_workflow: bool = Form(default=True),
+        location_json: str | None = Form(default=None),
+        role: str = Depends(require_roles("user", "research")),
+    ):
+        # Prevent path traversal by never using filename on disk
+        raw = await file.read()
+        try:
+            analysis = app_ctx.audio_analyzer.analyze_bytes(raw)
+        except AudioValidationError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+        loc = None
+        if location_json:
+            try:
+                loc = LocationPayload.model_validate_json(location_json).model_dump()
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid location_json: {exc}") from exc
+
+        event = None
+        deduplicated = False
+        if trigger_workflow and analysis["decision"]["should_trigger_alert"]:
+            event, deduplicated = app_ctx.event_engine.create_or_dedup_event(
+                analysis, actor_role=role, location=loc
+            )
+            await app_ctx.ws_hub.broadcast({"type": "event_created" if not deduplicated else "event_updated", "event": event})
+
+        return {"analysis": analysis, "event": event, "deduplicated": deduplicated}
+
+    @api.post("/api/audio/analyze-demo")
+    async def analyze_demo_clip(
+        req: DemoAudioRequest,
+        role: str = Depends(require_roles("user", "research")),
+    ):
+        safe_name = Path(req.clip_name).name
+        if safe_name != req.clip_name or not safe_name.endswith(".wav"):
+            raise HTTPException(status_code=400, detail="Invalid demo clip name.")
+        clip_path = app_ctx.settings.demo_data_dir / "audio" / safe_name
+        if not clip_path.exists():
+            raise HTTPException(status_code=404, detail=f"Demo clip '{safe_name}' not found.")
+
+        analysis = app_ctx.audio_analyzer.analyze_bytes(clip_path.read_bytes())
+        event = None
+        deduplicated = False
+        if req.trigger_workflow and analysis["decision"]["should_trigger_alert"]:
+            loc = req.location.model_dump() if req.location else None
+            event, deduplicated = app_ctx.event_engine.create_or_dedup_event(
+                analysis, actor_role=role, location=loc
+            )
+            await app_ctx.ws_hub.broadcast({"type": "event_created" if not deduplicated else "event_updated", "event": event})
+
+        return {"clip_name": safe_name, "analysis": analysis, "event": event, "deduplicated": deduplicated}
+
+    @api.get("/api/events")
+    async def list_events(role: str = Depends(require_roles("user", "caregiver", "research"))):
+        return {"events": app_ctx.db.list_events()}
+
+    @api.delete("/api/events")
+    async def clear_events(role: str = Depends(require_roles("user", "research"))):
+        deleted = app_ctx.db.clear_events()
+        await app_ctx.ws_hub.broadcast({"type": "events_cleared"})
+        return {"deleted_count": deleted}
+
+    @api.get("/api/events/{event_id}")
+    async def get_event(event_id: str, role: str = Depends(require_roles("user", "caregiver", "research"))):
+        ev = app_ctx.db.get_event(event_id)
+        if not ev:
+            raise HTTPException(status_code=404, detail="Event not found.")
+        return {"event": ev}
+
+    @api.post("/api/events/{event_id}/ack")
+    async def acknowledge_event(event_id: str, role: str = Depends(require_roles("user", "research"))):
+        try:
+            ev = app_ctx.event_engine.acknowledge(event_id, actor_role=role)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except InvalidTransitionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        await app_ctx.ws_hub.broadcast({"type": "event_updated", "event": ev})
+        return {"event": ev}
+
+    @api.post("/api/events/{event_id}/help")
+    async def request_help(event_id: str, role: str = Depends(require_roles("user", "research"))):
+        try:
+            ev = app_ctx.event_engine.request_help(event_id, actor_role=role)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except InvalidTransitionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        await app_ctx.ws_hub.broadcast({"type": "supporter_notified", "event": ev})
+        return {"event": ev}
+
+    @api.post("/api/events/{event_id}/caregiver-receipt")
+    async def caregiver_receipt(event_id: str, role: str = Depends(require_roles("caregiver"))):
+        try:
+            ev = app_ctx.event_engine.confirm_supporter_receipt(event_id, actor_role=role)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except InvalidTransitionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        await app_ctx.ws_hub.broadcast({"type": "event_updated", "event": ev})
+        return {"event": ev}
+
+    @api.post("/api/events/{event_id}/safe")
+    async def report_safe(event_id: str, role: str = Depends(require_roles("user", "research"))):
+        try:
+            ev = app_ctx.event_engine.report_safe(event_id, actor_role=role)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except InvalidTransitionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        await app_ctx.ws_hub.broadcast({"type": "event_updated", "event": ev})
+        return {"event": ev}
+
+    @api.post("/api/events/{event_id}/resolve")
+    async def resolve_event(event_id: str, role: str = Depends(require_roles("user", "caregiver", "research"))):
+        try:
+            ev = app_ctx.event_engine.resolve_event(event_id, actor_role=role)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        await app_ctx.ws_hub.broadcast({"type": "event_updated", "event": ev})
+        return {"event": ev}
+
+    @api.get("/api/preferences")
+    async def get_preferences(role: str = Depends(require_roles("user", "caregiver", "research"))):
+        return {"preferences": app_ctx.db.get_preferences()}
+
+    @api.put("/api/preferences")
+    async def update_preferences(
+        body: PreferencesUpdate,
+        role: str = Depends(require_roles("user", "research")),
+    ):
+        prefs = app_ctx.db.update_preferences(body.model_dump(exclude_none=True))
+        await app_ctx.ws_hub.broadcast({"type": "preferences_updated", "preferences": prefs})
+        return {"preferences": prefs}
+
+    @api.get("/api/wearable/subjects")
+    async def wearable_subjects(role: str = Depends(require_roles("user", "caregiver", "research"))):
+        return {"subjects": app_ctx.wearable_adapter.list_subjects()}
+
+    @api.get("/api/wearable/replay/{subject_id}/{window_idx}")
+    async def wearable_replay(
+        subject_id: str,
+        window_idx: int,
+        role: str = Depends(require_roles("user", "caregiver", "research")),
+    ):
+        try:
+            return app_ctx.wearable_adapter.get_window(subject_id, window_idx)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @api.get("/api/research/metrics")
+    async def research_metrics(role: str = Depends(require_roles("user", "caregiver", "research"))):
+        ev_dir = app_ctx.settings.evidence_dir
+        audio_eval = {}
+        wesad_eval = {}
+        if (ev_dir / "audio_evaluation.json").exists():
+            audio_eval = json.loads((ev_dir / "audio_evaluation.json").read_text(encoding="utf-8"))
+        if (ev_dir / "wesad_evaluation.json").exists():
+            wesad_eval = json.loads((ev_dir / "wesad_evaluation.json").read_text(encoding="utf-8"))
+        return {"audio_evaluation": audio_eval, "wesad_evaluation": wesad_eval}
+
+    @api.websocket("/ws")
+    async def websocket_endpoint(ws: WebSocket, token: str | None = Query(default=None)):
+        role = resolve_role(token, app_ctx.settings)
+        if role is None:
+            await ws.close(code=1008, reason="Unauthorized")
+            return
+        await app_ctx.ws_hub.connect(ws, role)
+        try:
+            await ws.send_json({
+                "type": "sync_state",
+                "role": role,
+                "active_events": app_ctx.db.get_active_events(),
+                "recent_events": app_ctx.db.list_events(limit=15),
+            })
+            while True:
+                msg = await ws.receive_text()
+                if msg == "ping":
+                    await ws.send_json({"type": "pong"})
+        except WebSocketDisconnect:
+            await app_ctx.ws_hub.disconnect(ws)
+        except Exception:
+            await app_ctx.ws_hub.disconnect(ws)
+
+    return api

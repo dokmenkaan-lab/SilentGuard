@@ -1,0 +1,646 @@
+/* SilentGuard Frontend Application (Zero-Build Accessible ES6) */
+const DEMO_TOKENS = {
+  user: "sg-user-demo-token",
+  caregiver: "sg-caregiver-demo-token",
+  research: "sg-research-demo-token",
+};
+
+const state = {
+  token: "",
+  role: "",
+  ws: null,
+  events: [],
+  activeEvent: null,
+  preferences: null,
+  gpsLocation: { source: "unavailable" },
+  wesadTimer: null,
+  wesadSubject: "S2",
+  wesadIndex: 0,
+  wesadTotal: 32,
+  countdownTimer: null,
+};
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+function esc(str) {
+  return String(str ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+async function apiFetch(path, opts = {}) {
+  const headers = new Headers(opts.headers || {});
+  if (state.token) {
+    headers.set("Authorization", `Bearer ${state.token}`);
+  }
+  const resp = await fetch(path, { ...opts, headers });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data.detail || `HTTP ${resp.status}`);
+  }
+  return data;
+}
+
+function switchView(viewName) {
+  $$(".view").forEach((v) => v.classList.remove("active"));
+  const target = $(`#view-${viewName}`);
+  if (target) target.classList.add("active");
+
+  $$(".nav-btn").forEach((btn) => {
+    const isAct = btn.dataset.view === viewName;
+    btn.classList.toggle("active", isAct);
+    if (isAct) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  });
+
+  if (viewName === "research" && state.token) loadResearchMetrics();
+  if (viewName === "wearable-lab" && state.token) initWearableLab();
+  if (viewName === "history" && state.token) refreshEventsAndPrefs();
+}
+
+async function connectSession(token) {
+  if (!token || !token.trim()) {
+    $("#auth-feedback").textContent = "Blank tokens are rejected. Enter a valid token or choose a local demo role.";
+    return;
+  }
+  state.token = token.trim();
+  try {
+    const info = await apiFetch("/api/auth/session");
+    state.role = info.role;
+    $("#token-input").value = state.token;
+    $("#session-status-text").textContent = `Role: ${state.role}`;
+    $("#auth-feedback").textContent = `Authenticated as '${state.role}'.`;
+    connectWebSocket();
+    await refreshEventsAndPrefs();
+    await initWearableLab();
+    await loadResearchMetrics();
+  } catch (err) {
+    state.token = "";
+    state.role = "";
+    $("#session-status-text").textContent = "Signed out";
+    $("#auth-feedback").textContent = `Auth failed: ${err.message}`;
+  }
+}
+
+function disconnectSession() {
+  if (state.ws) {
+    state.ws.close();
+    state.ws = null;
+  }
+  state.token = "";
+  state.role = "";
+  state.events = [];
+  state.activeEvent = null;
+  $("#token-input").value = "";
+  $("#ws-dot").className = "status-dot offline";
+  $("#session-status-text").textContent = "Signed out";
+  $("#auth-feedback").textContent = "Disconnected.";
+  renderAll();
+}
+
+function connectWebSocket() {
+  if (state.ws) state.ws.close();
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  const ws = new WebSocket(`${proto}//${location.host}/ws?token=${encodeURIComponent(state.token)}`);
+  state.ws = ws;
+
+  ws.onopen = () => {
+    $("#ws-dot").className = "status-dot online";
+  };
+  ws.onclose = () => {
+    $("#ws-dot").className = "status-dot offline";
+  };
+  ws.onmessage = (msg) => {
+    const payload = JSON.parse(msg.data);
+    if (payload.type === "sync_state") {
+      state.events = payload.recent_events || [];
+      renderAll();
+    } else if (payload.event) {
+      upsertEvent(payload.event);
+      renderAll();
+    } else if (payload.type === "events_cleared") {
+      state.events = [];
+      renderAll();
+    } else if (payload.type === "preferences_updated") {
+      state.preferences = payload.preferences;
+      applyPreferences();
+    }
+  };
+}
+
+function upsertEvent(ev) {
+  const idx = state.events.findIndex((e) => e.id === ev.id);
+  if (idx >= 0) state.events[idx] = ev;
+  else state.events.unshift(ev);
+}
+
+async function refreshEventsAndPrefs() {
+  if (!state.token) return;
+  try {
+    const [evData, prefData] = await Promise.all([apiFetch("/api/events"), apiFetch("/api/preferences")]);
+    state.events = evData.events || [];
+    state.preferences = prefData.preferences;
+    applyPreferences();
+    renderAll();
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+function applyPreferences() {
+  const p = state.preferences;
+  if (!p) return;
+  document.body.classList.toggle("large-text", !!p.large_text);
+  $("#user-support-plan-text").textContent = p.support_plan || "";
+  $("#pref-large-text").checked = !!p.large_text;
+  $("#pref-reduced-motion").checked = !!p.reduced_motion;
+  $("#pref-vibration").checked = !!p.vibration_alert;
+  $("#pref-chime").checked = !!p.audio_chime;
+  $("#pref-timeout").value = p.response_timeout_sec || 20;
+  $("#pref-supporter").value = p.supporter_name || "Trusted Supporter";
+  $("#pref-plan").value = p.support_plan || "";
+}
+
+function renderAll() {
+  renderUserConsole();
+  renderCaregiverDashboard();
+  renderHistory();
+}
+
+function renderUserConsole() {
+  const active = state.events.find((e) => !["resolved", "user_reported_safe"].includes(e.state)) || state.events[0] || null;
+  state.activeEvent = active;
+  const panel = $("#user-alert-panel");
+  const badge = $("#user-state-badge");
+  const heading = $("#user-alert-heading");
+  const detail = $("#user-alert-detail");
+  const countdownEl = $("#user-countdown");
+
+  if (!active || active.state === "resolved") {
+    panel.className = "card alert-panel state-idle";
+    badge.className = "status-badge";
+    badge.textContent = "NO ACTIVE ALERT";
+    heading.textContent = "Monitoring Ready";
+    detail.textContent = "No active emergency event. You can test detection in Audio Lab or use the demo triggers below.";
+    countdownEl.hidden = true;
+    $("#btn-ack").disabled = true;
+    $("#btn-help").disabled = true;
+    $("#btn-safe").disabled = true;
+    return;
+  }
+
+  const isSafe = active.state === "user_reported_safe";
+  const isAck = active.state === "acknowledged" || active.state === "supporter_receipt_confirmed";
+  panel.className = `card alert-panel ${isSafe || isAck ? "state-ack" : "state-alert"}`;
+  badge.className = `status-badge ${isSafe ? "safe" : active.severity === "high" ? "high" : "medium"}`;
+  badge.textContent = active.state.toUpperCase().replace(/_/g, " ");
+  heading.textContent = isSafe
+    ? "You Reported Safe"
+    : `Alert: ${active.audio_class.replace(/_/g, " ")}`;
+  detail.textContent = `${active.audio_rationale} (Event ID: ${active.id})`;
+
+  const canUserAct = state.role === "user" || state.role === "research";
+  $("#btn-ack").disabled = !canUserAct || isSafe || active.state === "acknowledged";
+  $("#btn-help").disabled = !canUserAct || isSafe || ["help_requested", "supporter_notified", "supporter_receipt_confirmed"].includes(active.state);
+  $("#btn-safe").disabled = !canUserAct || isSafe;
+
+  if (active.state === "awaiting_response" && active.deadline_at) {
+    countdownEl.hidden = false;
+    const rem = Math.max(0, Math.ceil((new Date(active.deadline_at).getTime() - Date.now()) / 1000));
+    countdownEl.textContent = `Escalates in: ${rem}s`;
+  } else {
+    countdownEl.hidden = true;
+  }
+
+  if (active.state === "awaiting_response" && state.preferences?.vibration_alert && navigator.vibrate) {
+    navigator.vibrate([200, 100, 200]);
+  }
+}
+
+function renderCaregiverDashboard() {
+  const container = $("#caregiver-events-list");
+  if (!state.token) {
+    container.innerHTML = `<div class="card empty-state">Connect with a Caregiver or User session to view live events.</div>`;
+    return;
+  }
+  if (!state.events.length) {
+    container.innerHTML = `<div class="card empty-state">No emergency events recorded yet.</div>`;
+    return;
+  }
+  container.innerHTML = state.events.map((ev) => {
+    const canConfirm = state.role === "caregiver" && ["supporter_notified", "response_overdue", "help_requested"].includes(ev.state);
+    const locText = ev.location_source === "browser_gps"
+      ? `Browser GPS (${ev.location_lat?.toFixed(4)}, ${ev.location_lon?.toFixed(4)}, ±${ev.location_accuracy_m || "?"}m at ${ev.location_timestamp})`
+      : esc(ev.location_source);
+    const transitions = (ev.transitions || []).map((t) =>
+      `<li><strong>${esc(t.to_state)}</strong> (${esc(t.actor_role)}) — ${esc(t.note)} <span class="muted">[${esc(t.created_at)}]</span></li>`
+    ).join("");
+    return `
+      <article class="card" data-event-id="${esc(ev.id)}">
+        <div class="alert-header">
+          <span class="status-badge ${ev.state === "user_reported_safe" ? "safe" : "high"}">${esc(ev.state.toUpperCase().replace(/_/g, " "))}</span>
+          <span class="muted">${esc(ev.id)} · ${esc(ev.created_at)}</span>
+        </div>
+        <h3>${esc(ev.audio_class.replace(/_/g, " "))}</h3>
+        <p>${esc(ev.audio_rationale)}</p>
+        <p><strong>Location:</strong> ${locText}</p>
+        <p><strong>Supporter Receipt:</strong> ${ev.supporter_receipt_at ? `Confirmed at ${esc(ev.supporter_receipt_at)} (Note: receipt is NOT user safety)` : "Not yet confirmed"}</p>
+        <p><strong>User Safety Self-Report:</strong> ${ev.user_safe_at ? `Reported safe at ${esc(ev.user_safe_at)}` : "Not yet reported"}</p>
+        <div class="inline-group">
+          <button class="btn btn-teal btn-caregiver-receipt" data-id="${esc(ev.id)}" ${canConfirm ? "" : "disabled"}>
+            Confirm Supporter Receipt
+          </button>
+        </div>
+        <details style="margin-top:0.75rem;">
+          <summary>Event Timeline (${(ev.transitions || []).length} transitions)</summary>
+          <ul>${transitions}</ul>
+        </details>
+      </article>
+    `;
+  }).join("");
+
+  $$(".btn-caregiver-receipt").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await apiFetch(`/api/events/${btn.dataset.id}/caregiver-receipt`, { method: "POST" });
+        await refreshEventsAndPrefs();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  });
+}
+
+function renderHistory() {
+  const list = $("#history-list");
+  if (!state.events.length) {
+    list.innerHTML = `<p class="muted">No stored events.</p>`;
+    return;
+  }
+  list.innerHTML = state.events.map((ev) => `
+    <div class="results-box">
+      <strong>${esc(ev.id)}</strong> · ${esc(ev.state)} · ${esc(ev.audio_class)}
+      <div class="muted">${esc(ev.created_at)}</div>
+    </div>
+  `).join("");
+}
+
+function renderAudioResults(data) {
+  const a = data.analysis || data;
+  const b = a.baseline;
+  const c = a.custom_head;
+  const d = a.decision;
+
+  // Draw bar chart on canvas
+  const canvas = $("#audio-waveform-canvas");
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const keys = Object.keys(b.scores);
+  const barW = Math.floor((canvas.width - 40) / keys.length);
+  keys.forEach((k, i) => {
+    const val = b.scores[k] || 0;
+    const h = Math.max(4, Math.round(val * 65));
+    ctx.fillStyle = k === "building_fire_alarm" ? "#ef4444" : k === "emergency_siren" ? "#f59e0b" : "#14b8a6";
+    ctx.fillRect(20 + i * barW, 75 - h, barW - 14, h);
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "11px sans-serif";
+    ctx.fillText(k.replace("building_", "").replace("environmental_", "env_"), 20 + i * barW, 93);
+  });
+
+  $("#audio-lab-results").innerHTML = `
+    <p><strong>Decision:</strong> <span class="status-badge ${d.should_trigger_alert ? "high" : "safe"}">${esc(d.final_class)} (${esc(d.status)})</span></p>
+    <p>${esc(d.rationale)}</p>
+    <p><strong>Duration:</strong> ${a.audio_meta.duration_sec}s · <strong>RMS:</strong> ${a.audio_meta.rms}</p>
+    <p><strong>YAMNet Baseline (${b.latency_ms} ms):</strong> Fire=${b.scores.building_fire_alarm}, Siren=${b.scores.emergency_siren}, Generic=${b.scores.generic_alarm_beep}, Env=${b.scores.environmental_other}</p>
+    <p><strong>Custom Head (${esc(c.model_id)}, ${c.latency_ms} ms):</strong> ${c.probabilities ? JSON.stringify(c.probabilities) : "unloaded"}</p>
+    ${data.event ? `<p><strong>Triggered Event:</strong> ${esc(data.event.id)} (${data.deduplicated ? "deduplicated" : "created"})</p>` : ""}
+  `;
+}
+
+async function initWearableLab() {
+  if (!state.token) return;
+  try {
+    const res = await apiFetch("/api/wearable/subjects");
+    const sel = $("#wesad-subject-select");
+    sel.innerHTML = (res.subjects || []).map((s) => `<option value="${esc(s.subject_id)}">${esc(s.subject_id)} (${s.window_count} windows)</option>`).join("");
+    if (res.subjects?.length) {
+      state.wesadSubject = sel.value;
+      await fetchWesadWindow();
+    }
+  } catch (err) {
+    $("#wesad-provenance").textContent = `Wearable error: ${err.message}`;
+  }
+}
+
+async function fetchWesadWindow() {
+  if (!state.token) return;
+  try {
+    const data = await apiFetch(`/api/wearable/replay/${encodeURIComponent(state.wesadSubject)}/${state.wesadIndex}`);
+    state.wesadTotal = data.total_windows;
+    $("#wesad-provenance").textContent = `${data.provenance.source} · Window ${data.window_index + 1}/${data.total_windows} · Recorded state: ${data.provenance.recorded_ground_truth_label} (${data.provenance.connectivity})`;
+    drawWesadChart(data.signals);
+    const p = data.prediction;
+    $("#wesad-prediction-box").innerHTML = `
+      <p><strong>Model ID:</strong> <code>${esc(p.model_id)}</code> (${p.latency_ms} ms)</p>
+      <p><strong>Prediction:</strong> <span class="status-badge ${p.predicted_binary === 1 ? "medium" : "safe"}">${esc(p.predicted_label)}</span></p>
+      <p><strong>Stress Proxy Probability:</strong> ${(p.stress_probability * 100).toFixed(1)}% · <strong>Non-Stress:</strong> ${(p.non_stress_probability * 100).toFixed(1)}%</p>
+      <p><strong>EDA Mean:</strong> ${p.derived_features.eda_mean} · <strong>ACC Mag Mean:</strong> ${p.derived_features.acc_mag_mean} · <strong>Temp Mean:</strong> ${p.derived_features.temp_mean}</p>
+      <p class="muted">${esc(p.clinical_disclaimer)}</p>
+    `;
+  } catch (err) {
+    $("#wesad-prediction-box").innerHTML = `<p class="muted">Error: ${esc(err.message)}</p>`;
+  }
+}
+
+function drawWesadChart(signals) {
+  const canvas = $("#wesad-chart-canvas");
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const plotSeries = (arr, color, yTop, yHeight, label) => {
+    if (!arr || !arr.length) return;
+    const min = Math.min(...arr);
+    const max = Math.max(...arr);
+    const span = max - min || 1;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    arr.forEach((v, i) => {
+      const x = 10 + (i / (arr.length - 1 || 1)) * (canvas.width - 20);
+      const y = yTop + yHeight - ((v - min) / span) * (yHeight - 10);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.font = "12px sans-serif";
+    ctx.fillText(`${label} [${min.toFixed(2)}..${max.toFixed(2)}]`, 14, yTop + 14);
+  };
+
+  plotSeries(signals.eda_4hz, "#14b8a6", 8, 95, "EDA (4 Hz)");
+  plotSeries(signals.bvp_64hz, "#f59e0b", 115, 95, "BVP (64 Hz)");
+}
+
+async function loadResearchMetrics() {
+  if (!state.token) return;
+  try {
+    const data = await apiFetch("/api/research/metrics");
+    const ae = data.audio_evaluation || {};
+    const we = data.wesad_evaluation || {};
+    const am = ae.meta || {};
+    const wm = we.meta || {};
+
+    $("#research-content").innerHTML = `
+      <article class="card">
+        <h2>Audio Intelligence Evaluation (Group-by-Recording Split)</h2>
+        <p><strong>Model ID:</strong> <code>${esc(am.model_id)}</code> · <strong>Seed:</strong> ${am.random_seed} · <strong>Active Policy:</strong> ${esc(am.recommended_policy)}</p>
+        <p><strong>Test Macro F1:</strong> YAMNet Baseline = <strong>${am.test_baseline_macro_f1}</strong> vs Custom Head = <strong>${am.test_custom_macro_f1}</strong></p>
+        <p class="muted">Honest Limitation: Independent building fire/smoke alarm recordings are scarce (n=3 original recordings); mechanical bells in train did not generalize directly to unseen Temporal-3 electronic horns, so the hybrid policy combines YAMNet + custom head.</p>
+      </article>
+      <article class="card">
+        <h2>WESAD Biometric Random Forest (15-Subject LOSO Cross-Validation)</h2>
+        <p><strong>Model ID:</strong> <code>${esc(wm.model_id)}</code> · <strong>Subjects:</strong> ${wm.n_subjects} · <strong>Windows:</strong> ${wm.n_windows}</p>
+        <p><strong>LOSO Balanced Accuracy:</strong> <strong>${wm.loso_balanced_accuracy}</strong> (Majority Baseline: ${wm.majority_baseline_balanced_accuracy})</p>
+        <p><strong>LOSO Macro F1:</strong> <strong>${wm.loso_macro_f1}</strong> (Majority Baseline: ${wm.majority_baseline_macro_f1})</p>
+        <p class="muted">Per-subject LOSO balanced accuracy ranges from 0.4385 (S17) to 1.0000 (S5/S9/S10), demonstrating real inter-subject physiological variability. WESAD stress labels are NOT autism/freezing diagnoses.</p>
+      </article>
+    `;
+  } catch (err) {
+    $("#research-content").innerHTML = `<div class="card">Error loading metrics: ${esc(err.message)}</div>`;
+  }
+}
+
+function encodeWavMono16k(samples, sampleRate) {
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buf);
+  const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  $$(".nav-btn").forEach((btn) => btn.addEventListener("click", () => switchView(btn.dataset.view)));
+  $$("[data-goto]").forEach((btn) => btn.addEventListener("click", () => switchView(btn.dataset.goto)));
+
+  $("#btn-connect").addEventListener("click", () => connectSession($("#token-input").value));
+  $("#btn-disconnect").addEventListener("click", disconnectSession);
+  $$("[data-demo-role]").forEach((btn) =>
+    btn.addEventListener("click", () => connectSession(DEMO_TOKENS[btn.dataset.demoRole]))
+  );
+
+  // User actions
+  $("#btn-ack").addEventListener("click", async () => {
+    if (!state.activeEvent) return;
+    await apiFetch(`/api/events/${state.activeEvent.id}/ack`, { method: "POST" });
+    await refreshEventsAndPrefs();
+  });
+  $("#btn-help").addEventListener("click", async () => {
+    if (!state.activeEvent) return;
+    await apiFetch(`/api/events/${state.activeEvent.id}/help`, { method: "POST" });
+    await refreshEventsAndPrefs();
+  });
+  $("#btn-safe").addEventListener("click", async () => {
+    if (!state.activeEvent) return;
+    await apiFetch(`/api/events/${state.activeEvent.id}/safe`, { method: "POST" });
+    await refreshEventsAndPrefs();
+  });
+
+  // Demo triggers
+  $$(".trigger-demo-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!state.token) { $("#user-trigger-feedback").textContent = "Connect a User or Research session first."; return; }
+      try {
+        const res = await apiFetch("/api/audio/analyze-demo", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ clip_name: btn.dataset.clip, trigger_workflow: true, location: state.gpsLocation }),
+        });
+        $("#user-trigger-feedback").textContent = `${res.clip_name}: ${res.analysis.decision.final_class} (${res.analysis.decision.status})`;
+        await refreshEventsAndPrefs();
+      } catch (err) {
+        $("#user-trigger-feedback").textContent = `Error: ${err.message}`;
+      }
+    });
+  });
+
+  // GPS consent
+  $("#btn-share-gps").addEventListener("click", () => {
+    if (!navigator.geolocation) {
+      $("#gps-status").textContent = "Geolocation not supported by browser; remaining unavailable.";
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        state.gpsLocation = {
+          source: "browser_gps",
+          lat: pos.coords.latitude,
+          lon: pos.coords.longitude,
+          accuracy_m: Math.round(pos.coords.accuracy),
+          timestamp: new Date(pos.timestamp).toISOString(),
+        };
+        $("#gps-status").textContent = `Browser GPS active: ${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)} (±${Math.round(pos.coords.accuracy)}m)`;
+      },
+      (err) => {
+        state.gpsLocation = { source: "unavailable" };
+        $("#gps-status").textContent = `GPS permission denied/unavailable (${err.message}). Alerts still work normally.`;
+      }
+    );
+  });
+  $("#btn-clear-gps").addEventListener("click", () => {
+    state.gpsLocation = { source: "unavailable" };
+    $("#gps-status").textContent = "Location status: unavailable";
+  });
+
+  // Audio Lab
+  $("#btn-upload-audio").addEventListener("click", async () => {
+    const file = $("#audio-file-input").files[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("trigger_workflow", "true");
+    try {
+      const res = await apiFetch("/api/audio/analyze", { method: "POST", body: fd });
+      renderAudioResults(res);
+      await refreshEventsAndPrefs();
+    } catch (err) {
+      $("#audio-lab-results").innerHTML = `<p class="muted">Upload rejected: ${esc(err.message)}</p>`;
+    }
+  });
+
+  $("#btn-analyze-demo-lab").addEventListener("click", async () => {
+    try {
+      const clip = $("#demo-clip-select").value;
+      const res = await apiFetch("/api/audio/analyze-demo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clip_name: clip, trigger_workflow: true, location: state.gpsLocation }),
+      });
+      renderAudioResults(res);
+      await refreshEventsAndPrefs();
+    } catch (err) {
+      $("#audio-lab-results").innerHTML = `<p class="muted">Error: ${esc(err.message)}</p>`;
+    }
+  });
+
+  $("#btn-mic-record").addEventListener("click", async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      $("#mic-status").textContent = "Microphone API unavailable in this browser.";
+      return;
+    }
+    try {
+      $("#mic-status").textContent = "Requesting microphone permission...";
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const actx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = actx.createMediaStreamSource(stream);
+      const proc = actx.createScriptProcessor(4096, 1, 1);
+      const chunks = [];
+      proc.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+      src.connect(proc);
+      proc.connect(actx.destination);
+      $("#mic-status").textContent = "Recording 3s...";
+      setTimeout(async () => {
+        proc.disconnect();
+        src.disconnect();
+        stream.getTracks().forEach((t) => t.stop());
+        const totalLen = chunks.reduce((a, b) => a + b.length, 0);
+        const merged = new Float32Array(totalLen);
+        let offset = 0;
+        for (const c of chunks) { merged.set(c, offset); offset += c.length; }
+        const wavBlob = encodeWavMono16k(merged, actx.sampleRate);
+        await actx.close();
+        $("#mic-status").textContent = "Analyzing recorded audio...";
+        const fd = new FormData();
+        fd.append("file", wavBlob, "mic_capture.wav");
+        fd.append("trigger_workflow", "true");
+        const res = await apiFetch("/api/audio/analyze", { method: "POST", body: fd });
+        renderAudioResults(res);
+        $("#mic-status").textContent = "Recording analyzed (not saved to disk).";
+        await refreshEventsAndPrefs();
+      }, 3000);
+    } catch (err) {
+      $("#mic-status").textContent = `Mic denied/unavailable: ${err.message}. Use file upload or demo clips.`;
+    }
+  });
+
+  // Wearable Lab
+  $("#wesad-subject-select").addEventListener("change", (e) => {
+    state.wesadSubject = e.target.value;
+    state.wesadIndex = 0;
+    fetchWesadWindow();
+  });
+  $("#btn-wesad-step").addEventListener("click", () => {
+    state.wesadIndex = (state.wesadIndex + 1) % state.wesadTotal;
+    fetchWesadWindow();
+  });
+  $("#btn-wesad-reset").addEventListener("click", () => {
+    clearInterval(state.wesadTimer);
+    state.wesadTimer = null;
+    state.wesadIndex = 0;
+    fetchWesadWindow();
+  });
+  $("#btn-wesad-play").addEventListener("click", () => {
+    clearInterval(state.wesadTimer);
+    const ms = Number($("#wesad-speed-select").value) || 1500;
+    state.wesadTimer = setInterval(() => {
+      state.wesadIndex = (state.wesadIndex + 1) % state.wesadTotal;
+      fetchWesadWindow();
+    }, ms);
+  });
+  $("#btn-wesad-pause").addEventListener("click", () => {
+    clearInterval(state.wesadTimer);
+    state.wesadTimer = null;
+  });
+
+  // Preferences & History
+  $("#prefs-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch("/api/preferences", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          large_text: $("#pref-large-text").checked,
+          reduced_motion: $("#pref-reduced-motion").checked,
+          vibration_alert: $("#pref-vibration").checked,
+          audio_chime: $("#pref-chime").checked,
+          response_timeout_sec: Number($("#pref-timeout").value),
+          supporter_name: $("#pref-supporter").value,
+          support_plan: $("#pref-plan").value,
+        }),
+      });
+      state.preferences = res.preferences;
+      applyPreferences();
+      $("#prefs-feedback").textContent = "Preferences saved to SQLite.";
+    } catch (err) {
+      $("#prefs-feedback").textContent = `Save error: ${err.message}`;
+    }
+  });
+
+  $("#btn-refresh-history").addEventListener("click", refreshEventsAndPrefs);
+  $("#btn-clear-history").addEventListener("click", async () => {
+    await apiFetch("/api/events", { method: "DELETE" });
+    await refreshEventsAndPrefs();
+  });
+
+  // Countdown tick
+  setInterval(() => {
+    if (state.activeEvent?.state === "awaiting_response") renderUserConsole();
+  }, 1000);
+});

@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SilentGuard — Inclusive Closed-Loop Emergency Notification | Team Twinovate</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body class="reduced-motion">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header" role="banner">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">SG</span>
+        <div>
+          <span class="brand-name">SilentGuard</span>
+          <span class="brand-sub">Team Twinovate · BlindSpot Hackathon</span>
+        </div>
+      </div>
+
+      <nav class="main-nav" aria-label="Primary navigation">
+        <button class="nav-btn active" data-view="landing" aria-current="page">Overview</button>
+        <button class="nav-btn" data-view="user">User Console</button>
+        <button class="nav-btn" data-view="caregiver">Supporter</button>
+        <button class="nav-btn" data-view="audio-lab">Audio Lab</button>
+        <button class="nav-btn" data-view="wearable-lab">Wearable Lab</button>
+        <button class="nav-btn" data-view="research">Research</button>
+        <button class="nav-btn" data-view="history">History &amp; Settings</button>
+      </nav>
+
+      <div class="session-pill" id="session-pill" aria-live="polite">
+        <span class="status-dot offline" id="ws-dot" aria-hidden="true"></span>
+        <span id="session-status-text">Signed out</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="prototype-banner" role="note">
+    <strong>Prototype Disclaimer:</strong> SilentGuard is a research &amp; hackathon prototype, NOT a certified life-safety or medical device. Acoustic predictions are probabilistic; absence of detection or normal biometrics is never proof of safety.
+  </div>
+
+  <main id="main-content" class="container" tabindex="-1">
+    <!-- Auth / Session Bar -->
+    <section class="card auth-bar" aria-label="Session authentication">
+      <div class="auth-row">
+        <div>
+          <label for="token-input" class="field-label">Access Token (Role-Based Auth)</label>
+          <div class="inline-group">
+            <input id="token-input" type="password" placeholder="Enter role token (or use local demo role)" autocomplete="off" />
+            <button id="btn-connect" class="btn btn-primary">Connect</button>
+            <button id="btn-disconnect" class="btn btn-secondary">Disconnect</button>
+          </div>
+        </div>
+        <div class="demo-role-buttons" aria-label="Local demo role shortcuts">
+          <span class="field-label">Local Demo Sessions:</span>
+          <div class="inline-group">
+            <button class="btn btn-outline" data-demo-role="user">User Session</button>
+            <button class="btn btn-outline" data-demo-role="caregiver">Caregiver Session</button>
+            <button class="btn btn-outline" data-demo-role="research">Research Session</button>
+          </div>
+        </div>
+      </div>
+      <p id="auth-feedback" class="feedback-text" aria-live="polite"></p>
+    </section>
+
+    <!-- 1. LANDING VIEW -->
+    <section id="view-landing" class="view active" aria-labelledby="landing-title">
+      <div class="hero card">
+        <span class="badge badge-teal">After the Headlines · Wildcard Track</span>
+        <h1 id="landing-title">Closing the Emergency Communication Loop for Deaf, Hard-of-Hearing &amp; Autistic People</h1>
+        <p class="lead">
+          Major disasters—like the 6 February 2023 Türkiye earthquakes—exposed how voice-only hotlines and audible-only alerts leave disabled people behind. After the headlines fade, everyday building fire alarms still rely on a loud, one-way siren.
+        </p>
+        <div class="hero-actions">
+          <button class="btn btn-primary btn-lg" data-goto="user">Open User Console</button>
+          <button class="btn btn-teal btn-lg" data-goto="caregiver">Open Supporter Dashboard</button>
+          <button class="btn btn-outline btn-lg" data-goto="audio-lab">Test Audio Detection</button>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <article class="card">
+          <h2>1. Why It Matters</h2>
+          <p>Deaf and hard-of-hearing people can miss audible alarms entirely. Autistic people may experience sensory overload or freeze responses at 85–110 dBA, delaying response.</p>
+        </article>
+        <article class="card">
+          <h2>2. The Neglected Gap</h2>
+          <p>Existing tools (Apple Sound Recognition, Android Sound Notifications) stop at one-way phone alerts. None verify receipt, escalate on timeout, or track explicit safety confirmation.</p>
+        </article>
+        <article class="card">
+          <h2>3. Closed-Loop Workflow</h2>
+          <p>Detect acoustic warning &rarr; accessible non-flashing prompt &rarr; user acknowledges or requests help &rarr; timeout notifies supporter &rarr; supporter confirms receipt &rarr; user reports safe.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- 2. USER CONSOLE VIEW -->
+    <section id="view-user" class="view" aria-labelledby="user-title">
+      <div class="section-head">
+        <h1 id="user-title">User Accessible Alert Console</h1>
+        <p>Calm, high-contrast, non-flashing interface designed for clear action under stress.</p>
+      </div>
+
+      <div id="user-alert-panel" class="card alert-panel state-idle" role="region" aria-live="assertive" aria-label="Active alert status">
+        <div class="alert-header">
+          <span class="status-badge" id="user-state-badge">NO ACTIVE ALERT</span>
+          <span class="countdown-pill" id="user-countdown" hidden>Escalates in: --s</span>
+        </div>
+        <h2 id="user-alert-heading">Monitoring Ready</h2>
+        <p id="user-alert-detail">No active building alarm event. Use Audio Lab or trigger a verified demo alarm below to test the closed-loop workflow.</p>
+
+        <div class="action-grid" id="user-action-buttons">
+          <button id="btn-ack" class="btn btn-primary btn-xl" disabled>Acknowledge Alert</button>
+          <button id="btn-help" class="btn btn-danger btn-xl" disabled>Request Help Now</button>
+          <button id="btn-safe" class="btn btn-teal btn-xl" disabled>I Am Safe (Self-Report)</button>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <h2>Quick Verified Demo Triggers</h2>
+          <p>Run real YAMNet + custom classifier inference on verified demo recordings:</p>
+          <div class="stack">
+            <button class="btn btn-outline trigger-demo-btn" data-clip="demo_fire_bell_cc0.wav">Run Genuine Fire Bell (CC0)</button>
+            <button class="btn btn-outline trigger-demo-btn" data-clip="demo_fire_alarm_nfpa.wav">Run NFPA Temporal-3 Fire Alarm</button>
+            <button class="btn btn-outline trigger-demo-btn" data-clip="demo_siren_cc0.wav">Test Street Siren (Should NOT Trigger Fire Alert)</button>
+            <button class="btn btn-outline trigger-demo-btn" data-clip="demo_clock_alarm_cc0.wav">Test Clock Alarm (Should NOT Trigger Fire Alert)</button>
+          </div>
+          <p id="user-trigger-feedback" class="feedback-text" aria-live="polite"></p>
+        </article>
+
+        <article class="card">
+          <h2>Consent-Based Location &amp; Support Plan</h2>
+          <p>Location sharing is strictly optional and never required to receive alerts.</p>
+          <div class="inline-group">
+            <button id="btn-share-gps" class="btn btn-outline">Request Browser GPS (Consent)</button>
+            <button id="btn-clear-gps" class="btn btn-secondary">Use Unavailable</button>
+          </div>
+          <p id="gps-status" class="feedback-text" aria-live="polite">Location status: unavailable</p>
+          <div class="support-plan-box">
+            <strong>Personal Support Plan:</strong>
+            <p id="user-support-plan-text">Loading preferences...</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 3. CAREGIVER / SUPPORTER VIEW -->
+    <section id="view-caregiver" class="view" aria-labelledby="caregiver-title">
+      <div class="section-head">
+        <h1 id="caregiver-title">Trusted Supporter Dashboard</h1>
+        <p>Independent caregiver session. Confirming receipt informs the user you saw the alert—it does NOT mark the user safe.</p>
+      </div>
+
+      <div id="caregiver-events-list" class="stack" aria-live="polite">
+        <div class="card empty-state">Connect with a Caregiver or User session to view live events.</div>
+      </div>
+    </section>
+
+    <!-- 4. AUDIO LAB VIEW -->
+    <section id="view-audio-lab" class="view" aria-labelledby="audio-lab-title">
+      <div class="section-head">
+        <h1 id="audio-lab-title">Audio Intelligence Laboratory</h1>
+        <p>Pretrained YAMNet (521 AudioSet classes) + Custom Classifier on frozen 2048-D embeddings.</p>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <h2>1. Upload or Record Audio</h2>
+          <label for="audio-file-input" class="field-label">Upload Audio (.wav, .ogg, .flac — max 10 MB)</label>
+          <div class="inline-group">
+            <input id="audio-file-input" type="file" accept=".wav,.ogg,.flac,.mp3,audio/*" />
+            <button id="btn-upload-audio" class="btn btn-primary">Analyze Upload</button>
+          </div>
+
+          <hr class="divider" />
+
+          <h3>Permitted Microphone Capture (Recording-Based)</h3>
+          <p class="muted">Captures a 3-second mono WAV recording only after explicit browser permission. Raw audio is not stored on disk.</p>
+          <div class="inline-group">
+            <button id="btn-mic-record" class="btn btn-teal">Record 3s from Microphone</button>
+            <span id="mic-status" class="feedback-text" aria-live="polite">Mic idle</span>
+          </div>
+
+          <hr class="divider" />
+
+          <h3>Verified Demo Clips</h3>
+          <div class="inline-group">
+            <select id="demo-clip-select" aria-label="Select demo audio clip">
+              <option value="demo_fire_bell_cc0.wav">demo_fire_bell_cc0.wav (Fire Bell CC0)</option>
+              <option value="demo_fire_alarm_nfpa.wav">demo_fire_alarm_nfpa.wav (NFPA T3 Fire Alarm)</option>
+              <option value="demo_siren_cc0.wav">demo_siren_cc0.wav (Emergency Siren CC0)</option>
+              <option value="demo_clock_alarm_cc0.wav">demo_clock_alarm_cc0.wav (Clock Alarm CC0)</option>
+              <option value="demo_silence.wav">demo_silence.wav (Silence)</option>
+            </select>
+            <button id="btn-analyze-demo-lab" class="btn btn-outline">Analyze Clip</button>
+          </div>
+        </article>
+
+        <article class="card">
+          <h2>2. Real Inference Output &amp; Policy</h2>
+          <canvas id="audio-waveform-canvas" width="480" height="100" aria-label="Audio score visualization"></canvas>
+          <div id="audio-lab-results" class="results-box" aria-live="polite">
+            <p class="muted">Run an audio clip to inspect YAMNet baseline scores, custom head probabilities, latency, and decision policy.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 5. WEARABLE LAB VIEW -->
+    <section id="view-wearable-lab" class="view" aria-labelledby="wearable-title">
+      <div class="section-head">
+        <h1 id="wearable-title">Wearable Physiological Replay Laboratory (WESAD)</h1>
+        <p>Replays recorded Empatica E4 wrist windows (EDA, BVP, 3-axis ACC, TEMP) and runs the trained Random Forest model. Optional physiological context only—never diagnoses autism/freezing and never suppresses acoustic alerts.</p>
+      </div>
+
+      <div class="card">
+        <div class="wearable-controls">
+          <div>
+            <label for="wesad-subject-select" class="field-label">WESAD Subject</label>
+            <select id="wesad-subject-select"></select>
+          </div>
+          <div>
+            <label for="wesad-speed-select" class="field-label">Playback Speed</label>
+            <select id="wesad-speed-select">
+              <option value="1500">1x (1.5s/step)</option>
+              <option value="750">2x (0.75s/step)</option>
+            </select>
+          </div>
+          <div class="inline-group align-end">
+            <button id="btn-wesad-play" class="btn btn-primary">Play</button>
+            <button id="btn-wesad-pause" class="btn btn-secondary">Pause</button>
+            <button id="btn-wesad-step" class="btn btn-outline">Step +1</button>
+            <button id="btn-wesad-reset" class="btn btn-outline">Reset</button>
+          </div>
+        </div>
+        <p id="wesad-provenance" class="feedback-text">Loading WESAD subjects...</p>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <h2>Recorded Wrist Signals</h2>
+          <canvas id="wesad-chart-canvas" width="520" height="220" aria-label="WESAD EDA and BVP physiological chart"></canvas>
+        </article>
+        <article class="card">
+          <h2>Random Forest Model Output</h2>
+          <div id="wesad-prediction-box" aria-live="polite">
+            <p class="muted">Step or play replay to execute real Random Forest prediction.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 6. RESEARCH VIEW -->
+    <section id="view-research" class="view" aria-labelledby="research-title">
+      <div class="section-head">
+        <h1 id="research-title">Research, Splits &amp; Honest Evaluation</h1>
+        <p>Measured held-out metrics, dataset counts, confusion matrices, and explicit limitations.</p>
+      </div>
+      <div id="research-content" class="stack">
+        <div class="card">Connect to view live evaluation metrics from <code>evidence/</code>.</div>
+      </div>
+    </section>
+
+    <!-- 7. HISTORY & SETTINGS VIEW -->
+    <section id="view-history" class="view" aria-labelledby="history-title">
+      <div class="section-head">
+        <h1 id="history-title">Event History, Accessibility &amp; Privacy Settings</h1>
+        <p>Persistent SQLite event log and user-controlled accessibility and data deletion settings.</p>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <h2>Accessibility &amp; Escalation Preferences</h2>
+          <form id="prefs-form" class="stack">
+            <label class="checkbox-row"><input type="checkbox" id="pref-large-text" /> Large High-Contrast Text</label>
+            <label class="checkbox-row"><input type="checkbox" id="pref-reduced-motion" /> Reduced Motion (No Flashing)</label>
+            <label class="checkbox-row"><input type="checkbox" id="pref-vibration" /> Vibration Alert (Where Supported)</label>
+            <label class="checkbox-row"><input type="checkbox" id="pref-chime" /> Optional Gentle Audio Chime</label>
+            <div>
+              <label for="pref-timeout" class="field-label">Response Timeout Before Supporter Escalation (sec)</label>
+              <input type="number" id="pref-timeout" min="5" max="300" value="20" />
+            </div>
+            <div>
+              <label for="pref-supporter" class="field-label">Trusted Supporter Label</label>
+              <input type="text" id="pref-supporter" maxlength="100" value="Trusted Supporter" />
+            </div>
+            <div>
+              <label for="pref-plan" class="field-label">Personal Support Plan</label>
+              <textarea id="pref-plan" rows="3" maxlength="500"></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">Save Preferences</button>
+          </form>
+          <p id="prefs-feedback" class="feedback-text" aria-live="polite"></p>
+        </article>
+
+        <article class="card">
+          <h2>Persistent Event History &amp; Data Deletion</h2>
+          <div class="inline-group">
+            <button id="btn-refresh-history" class="btn btn-outline">Refresh</button>
+            <button id="btn-clear-history" class="btn btn-danger">Delete All Stored Events</button>
+          </div>
+          <div id="history-list" class="stack" style="margin-top:1rem;"></div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>SilentGuard · Team Twinovate · BlindSpot Hackathon 2026 ("After the Headlines") · Prototype Only · <a href="/docs" target="_blank" rel="noopener">Developer API Docs</a></p>
+  </footer>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>
