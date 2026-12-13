@@ -75,9 +75,11 @@
           Major disasters—like the 6 February 2023 Türkiye earthquakes—exposed how voice-only hotlines and audible-only alerts leave disabled people behind. After the headlines fade, everyday building fire alarms still rely on a loud, one-way siren.
         </p>
         <div class="hero-actions">
-          <button class="btn btn-primary btn-lg" data-goto="user">Open User Console</button>
-          <button class="btn btn-teal btn-lg" data-goto="caregiver">Open Supporter Dashboard</button>
-          <button class="btn btn-outline btn-lg" data-goto="audio-lab">Test Audio Detection</button>
+          <button class="btn btn-primary btn-lg" data-goto="center">Open Center</button>
+          <button class="btn btn-teal btn-lg" data-goto="family">Open Family Portal</button>
+          <button class="btn btn-outline btn-lg" data-goto="user">User Console</button>
+          <button class="btn btn-outline btn-lg" data-goto="caregiver">Supporter</button>
+          <button class="btn btn-outline btn-lg" data-goto="audio-lab">Audio Lab</button>
         </div>
       </div>
 
@@ -216,16 +218,20 @@
     <!-- 3B. FAMILY DATA SHARE VIEW -->
     <section id="view-family" class="view" aria-labelledby="family-title">
       <div class="section-head">
-        <h1 id="family-title">Family Portal (Connected to Center)</h1>
+        <h1 id="family-title">Family Menu &amp; Portal (Connected to Center)</h1>
         <p>Live view of what the User's Center is listening to and hearing right now, plus two-way messaging, browser push alerts, WhatsApp/Telegram sharing, and full emergency data packets (no email required).</p>
         <div class="inline-group" style="margin-top:0.5rem;">
+          <a href="#family-live-section" class="btn btn-outline">1. Live Hearing Feed</a>
+          <a href="#family-chat-section" class="btn btn-outline">2. Message Center</a>
+          <a href="#family-packet-section" class="btn btn-outline">3. Send Data Packet</a>
+          <button class="btn btn-secondary" type="button" data-goto="caregiver">4. Supporter Alerts &amp; Receipt</button>
           <button id="btn-enable-desktop-notify" class="btn btn-teal" type="button">Enable Browser Desktop Alerts</button>
           <span id="desktop-notify-status" class="feedback-text" aria-live="polite" style="margin:0;">Desktop alerts: default</span>
         </div>
       </div>
 
       <div class="grid-2">
-        <article class="card">
+        <article class="card" id="family-live-section">
           <div class="alert-header">
             <h2 style="margin:0;">What the Center is Hearing Right Now</h2>
             <span class="status-badge" id="family-center-link-badge">Center Status: Checking...</span>
@@ -239,7 +245,7 @@
           </div>
         </article>
 
-        <article class="card">
+        <article class="card" id="family-chat-section">
           <h2>Message Center &amp; Check-In</h2>
           <p class="muted">Send a live message or check-in directly to the User's Center screen.</p>
           <div class="inline-group">
@@ -252,7 +258,7 @@
         </article>
       </div>
 
-      <div class="grid-2">
+      <div class="grid-2" id="family-packet-section">
         <article class="card">
           <h2>1. Choose Data &amp; Recipient</h2>
           <div class="stack">
