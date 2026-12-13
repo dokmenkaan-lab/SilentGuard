@@ -1,0 +1,182 @@
+{
+  "meta": {
+    "model_id": "wesad_rf_19feat_v1",
+    "feature_names": [
+      "eda_mean",
+      "eda_std",
+      "eda_min",
+      "eda_max",
+      "eda_range",
+      "eda_slope",
+      "bvp_mean",
+      "bvp_std",
+      "bvp_min",
+      "bvp_max",
+      "bvp_iqr",
+      "bvp_energy",
+      "acc_mag_mean",
+      "acc_mag_std",
+      "acc_mag_max",
+      "acc_mag_range",
+      "temp_mean",
+      "temp_std",
+      "temp_slope"
+    ],
+    "window_sec": 4.0,
+    "hop_sec": 3.0,
+    "random_seed": 42,
+    "n_subjects": 15,
+    "n_windows": 11044,
+    "loso_balanced_accuracy": 0.8679,
+    "loso_macro_f1": 0.8726,
+    "majority_baseline_balanced_accuracy": 0.5,
+    "majority_baseline_macro_f1": 0.4115,
+    "final_model_refit_on_all_subjects": true,
+    "trained_at": "2026-12-13T11:06:18.772039+00:00",
+    "runtime_sec": 10.7
+  },
+  "loso_classification_report": {
+    "non_stress": {
+      "precision": 0.916285569105691,
+      "recall": 0.9340844340844341,
+      "f1-score": 0.9250993972040529,
+      "support": 7722.0
+    },
+    "stress": {
+      "precision": 0.8395334174022698,
+      "recall": 0.8016255267910897,
+      "f1-score": 0.8201416692331382,
+      "support": 3322.0
+    },
+    "accuracy": 0.8942412169503803,
+    "macro avg": {
+      "precision": 0.8779094932539804,
+      "recall": 0.8678549804377619,
+      "f1-score": 0.8726205332185956,
+      "support": 11044.0
+    },
+    "weighted avg": {
+      "precision": 0.8931987665016738,
+      "recall": 0.8942412169503803,
+      "f1-score": 0.8935284471570248,
+      "support": 11044.0
+    }
+  },
+  "loso_confusion_matrix": [
+    [
+      7213,
+      509
+    ],
+    [
+      659,
+      2663
+    ]
+  ],
+  "per_subject_loso": [
+    {
+      "subject": "S2",
+      "n_windows": 706,
+      "stress_windows": 205,
+      "balanced_accuracy": 0.9611,
+      "macro_f1": 0.9363
+    },
+    {
+      "subject": "S3",
+      "n_windows": 717,
+      "stress_windows": 213,
+      "balanced_accuracy": 0.7886,
+      "macro_f1": 0.7882
+    },
+    {
+      "subject": "S4",
+      "n_windows": 722,
+      "stress_windows": 212,
+      "balanced_accuracy": 0.8363,
+      "macro_f1": 0.8695
+    },
+    {
+      "subject": "S5",
+      "n_windows": 738,
+      "stress_windows": 215,
+      "balanced_accuracy": 1.0,
+      "macro_f1": 1.0
+    },
+    {
+      "subject": "S6",
+      "n_windows": 734,
+      "stress_windows": 217,
+      "balanced_accuracy": 0.9744,
+      "macro_f1": 0.977
+    },
+    {
+      "subject": "S7",
+      "n_windows": 733,
+      "stress_windows": 213,
+      "balanced_accuracy": 0.9442,
+      "macro_f1": 0.9106
+    },
+    {
+      "subject": "S8",
+      "n_windows": 736,
+      "stress_windows": 224,
+      "balanced_accuracy": 0.9912,
+      "macro_f1": 0.9857
+    },
+    {
+      "subject": "S9",
+      "n_windows": 732,
+      "stress_windows": 215,
+      "balanced_accuracy": 1.0,
+      "macro_f1": 1.0
+    },
+    {
+      "subject": "S10",
+      "n_windows": 759,
+      "stress_windows": 242,
+      "balanced_accuracy": 1.0,
+      "macro_f1": 1.0
+    },
+    {
+      "subject": "S11",
+      "n_windows": 742,
+      "stress_windows": 226,
+      "balanced_accuracy": 0.6373,
+      "macro_f1": 0.6486
+    },
+    {
+      "subject": "S13",
+      "n_windows": 741,
+      "stress_windows": 221,
+      "balanced_accuracy": 0.9337,
+      "macro_f1": 0.897
+    },
+    {
+      "subject": "S14",
+      "n_windows": 742,
+      "stress_windows": 225,
+      "balanced_accuracy": 0.6492,
+      "macro_f1": 0.6371
+    },
+    {
+      "subject": "S15",
+      "n_windows": 744,
+      "stress_windows": 229,
+      "balanced_accuracy": 0.982,
+      "macro_f1": 0.9826
+    },
+    {
+      "subject": "S16",
+      "n_windows": 740,
+      "stress_windows": 224,
+      "balanced_accuracy": 0.9219,
+      "macro_f1": 0.9412
+    },
+    {
+      "subject": "S17",
+      "n_windows": 758,
+      "stress_windows": 241,
+      "balanced_accuracy": 0.4385,
+      "macro_f1": 0.3959
+    }
+  ]
+}

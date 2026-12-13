@@ -1,0 +1,49 @@
+{
+  "model_id": "yamnet_emb2048_logreg_v1",
+  "classes": [
+    "building_fire_alarm",
+    "emergency_siren",
+    "generic_alarm_beep",
+    "environmental_other"
+  ],
+  "random_seed": 42,
+  "best_C": 0.1,
+  "val_macro_f1": 0.8677,
+  "test_baseline_macro_f1": 0.6098,
+  "test_custom_macro_f1": 0.6596,
+  "recommended_policy": "hybrid_yamnet_baseline_plus_custom_head",
+  "split_counts": {
+    "train": {
+      "clips": 178,
+      "unique_groups": 132,
+      "per_class": {
+        "building_fire_alarm": 13,
+        "emergency_siren": 24,
+        "generic_alarm_beep": 24,
+        "environmental_other": 117
+      }
+    },
+    "val": {
+      "clips": 65,
+      "unique_groups": 47,
+      "per_class": {
+        "building_fire_alarm": 6,
+        "emergency_siren": 12,
+        "generic_alarm_beep": 8,
+        "environmental_other": 39
+      }
+    },
+    "test": {
+      "clips": 68,
+      "unique_groups": 52,
+      "per_class": {
+        "building_fire_alarm": 5,
+        "emergency_siren": 12,
+        "generic_alarm_beep": 12,
+        "environmental_other": 39
+      }
+    }
+  },
+  "trained_at": "2026-12-13T11:05:49.318916+00:00",
+  "runtime_sec": 12.99
+}

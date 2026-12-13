@@ -1,0 +1,189 @@
+{
+  "meta": {
+    "model_id": "yamnet_emb2048_logreg_v1",
+    "classes": [
+      "building_fire_alarm",
+      "emergency_siren",
+      "generic_alarm_beep",
+      "environmental_other"
+    ],
+    "random_seed": 42,
+    "best_C": 0.1,
+    "val_macro_f1": 0.8677,
+    "test_baseline_macro_f1": 0.6098,
+    "test_custom_macro_f1": 0.6596,
+    "recommended_policy": "hybrid_yamnet_baseline_plus_custom_head",
+    "split_counts": {
+      "train": {
+        "clips": 178,
+        "unique_groups": 132,
+        "per_class": {
+          "building_fire_alarm": 13,
+          "emergency_siren": 24,
+          "generic_alarm_beep": 24,
+          "environmental_other": 117
+        }
+      },
+      "val": {
+        "clips": 65,
+        "unique_groups": 47,
+        "per_class": {
+          "building_fire_alarm": 6,
+          "emergency_siren": 12,
+          "generic_alarm_beep": 8,
+          "environmental_other": 39
+        }
+      },
+      "test": {
+        "clips": 68,
+        "unique_groups": 52,
+        "per_class": {
+          "building_fire_alarm": 5,
+          "emergency_siren": 12,
+          "generic_alarm_beep": 12,
+          "environmental_other": 39
+        }
+      }
+    },
+    "trained_at": "2026-12-13T11:05:49.318916+00:00",
+    "runtime_sec": 12.99
+  },
+  "labels": [
+    "building_fire_alarm",
+    "emergency_siren",
+    "generic_alarm_beep",
+    "environmental_other"
+  ],
+  "baseline_test_report": {
+    "building_fire_alarm": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1-score": 0.0,
+      "support": 5.0
+    },
+    "emergency_siren": {
+      "precision": 1.0,
+      "recall": 0.9166666666666666,
+      "f1-score": 0.9565217391304348,
+      "support": 12.0
+    },
+    "generic_alarm_beep": {
+      "precision": 0.5,
+      "recall": 0.6666666666666666,
+      "f1-score": 0.5714285714285714,
+      "support": 12.0
+    },
+    "environmental_other": {
+      "precision": 0.9,
+      "recall": 0.9230769230769231,
+      "f1-score": 0.9113924050632911,
+      "support": 39.0
+    },
+    "accuracy": 0.8088235294117647,
+    "macro avg": {
+      "precision": 0.6,
+      "recall": 0.6266025641025641,
+      "f1-score": 0.6098356789055743,
+      "support": 68.0
+    },
+    "weighted avg": {
+      "precision": 0.7808823529411765,
+      "recall": 0.8088235294117647,
+      "f1-score": 0.792348640061418,
+      "support": 68.0
+    }
+  },
+  "custom_test_report": {
+    "building_fire_alarm": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1-score": 0.0,
+      "support": 5.0
+    },
+    "emergency_siren": {
+      "precision": 1.0,
+      "recall": 0.9166666666666666,
+      "f1-score": 0.9565217391304348,
+      "support": 12.0
+    },
+    "generic_alarm_beep": {
+      "precision": 0.6923076923076923,
+      "recall": 0.75,
+      "f1-score": 0.72,
+      "support": 12.0
+    },
+    "environmental_other": {
+      "precision": 0.95,
+      "recall": 0.9743589743589743,
+      "f1-score": 0.9620253164556962,
+      "support": 39.0
+    },
+    "accuracy": 0.8529411764705882,
+    "macro avg": {
+      "precision": 0.6605769230769231,
+      "recall": 0.6602564102564102,
+      "f1-score": 0.6596367638965328,
+      "support": 68.0
+    },
+    "weighted avg": {
+      "precision": 0.8434954751131221,
+      "recall": 0.8529411764705882,
+      "f1-score": 0.8476065913431966,
+      "support": 68.0
+    }
+  },
+  "baseline_confusion_matrix": [
+    [
+      0,
+      0,
+      5,
+      0
+    ],
+    [
+      0,
+      11,
+      0,
+      1
+    ],
+    [
+      1,
+      0,
+      8,
+      3
+    ],
+    [
+      0,
+      0,
+      3,
+      36
+    ]
+  ],
+  "custom_confusion_matrix": [
+    [
+      0,
+      0,
+      4,
+      1
+    ],
+    [
+      0,
+      11,
+      0,
+      1
+    ],
+    [
+      3,
+      0,
+      9,
+      0
+    ],
+    [
+      1,
+      0,
+      0,
+      38
+    ]
+  ],
+  "mean_yamnet_latency_ms": 19.98,
+  "mean_custom_head_latency_ms": 0.016
+}
