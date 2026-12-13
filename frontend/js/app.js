@@ -59,6 +59,8 @@ function stopDemoClipAudio() {
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
+let API_BASE = location.protocol.startsWith("http") && location.port === "8000" ? "" : (location.protocol.startsWith("http") ? "" : "http://127.0.0.1:8000");
+
 function esc(str) {
   return String(str ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
@@ -68,7 +70,17 @@ async function apiFetch(path, opts = {}) {
   if (state.token) {
     headers.set("Authorization", `Bearer ${state.token}`);
   }
-  const resp = await fetch(path, { ...opts, headers });
+  let resp = await fetch(`${API_BASE}${path}`, { ...opts, headers });
+  // If opened via VS Code Live Server (e.g. :5500), static server returns 404/405 for /api/* -> auto-target FastAPI :8000
+  if ((resp.status === 404 || resp.status === 405) && API_BASE === "" && path.startsWith("/api/")) {
+    try {
+      const fallbackResp = await fetch(`http://127.0.0.1:8000${path}`, { ...opts, headers });
+      API_BASE = "http://127.0.0.1:8000";
+      resp = fallbackResp;
+    } catch (_) {
+      throw new Error("Backend is not running on http://127.0.0.1:8000. Run BASLAT.bat and open http://127.0.0.1:8000.");
+    }
+  }
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     throw new Error(data.detail || `HTTP ${resp.status}`);
@@ -165,8 +177,9 @@ async function flushPendingActions() {
 function connectWebSocket() {
   clearTimeout(state.reconnectTimer);
   if (state.ws) state.ws.close();
+  const wsHost = API_BASE ? "127.0.0.1:8000" : location.host;
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  const ws = new WebSocket(`${proto}//${location.host}/ws?token=${encodeURIComponent(state.token)}`);
+  const ws = new WebSocket(`${proto}//${wsHost}/ws?token=${encodeURIComponent(state.token)}`);
   state.ws = ws;
 
   ws.onopen = () => {
