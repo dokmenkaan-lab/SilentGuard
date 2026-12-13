@@ -190,7 +190,6 @@ function switchView(viewName) {
 
 async function connectSession(token) {
   if (!token || !token.trim()) {
-    $("#auth-feedback").textContent = "Blank tokens are rejected. Enter a valid token or choose a local demo role.";
     return;
   }
   state.manualDisconnect = false;
@@ -198,9 +197,8 @@ async function connectSession(token) {
   try {
     const info = await apiFetch("/api/auth/session");
     state.role = info.role;
-    $("#token-input").value = state.token;
     $("#session-status-text").textContent = `Role: ${state.role}`;
-    $("#auth-feedback").textContent = `Authenticated as '${state.role}'.`;
+    $("#auth-feedback").textContent = `Active mode: '${state.role}'.`;
     connectWebSocket();
     await refreshEventsAndPrefs();
     await initWearableLab();
@@ -208,8 +206,8 @@ async function connectSession(token) {
   } catch (err) {
     state.token = "";
     state.role = "";
-    $("#session-status-text").textContent = "Signed out";
-    $("#auth-feedback").textContent = `Auth failed: ${err.message}`;
+    $("#session-status-text").textContent = "Disconnected";
+    $("#auth-feedback").textContent = `Connection error: ${err.message}`;
   }
 }
 
@@ -224,9 +222,8 @@ function disconnectSession() {
   state.role = "";
   state.events = [];
   state.activeEvent = null;
-  $("#token-input").value = "";
   $("#ws-dot").className = "status-dot offline";
-  $("#session-status-text").textContent = "Signed out";
+  $("#session-status-text").textContent = "Disconnected";
   $("#auth-feedback").textContent = "Disconnected.";
   renderAll();
 }
@@ -850,11 +847,12 @@ document.addEventListener("DOMContentLoaded", () => {
   $$(".nav-btn").forEach((btn) => btn.addEventListener("click", () => switchView(btn.dataset.view)));
   $$("[data-goto]").forEach((btn) => btn.addEventListener("click", () => switchView(btn.dataset.goto)));
 
-  $("#btn-connect").addEventListener("click", () => connectSession($("#token-input").value));
-  $("#btn-disconnect").addEventListener("click", disconnectSession);
   $$("[data-demo-role]").forEach((btn) =>
     btn.addEventListener("click", () => connectSession(DEMO_TOKENS[btn.dataset.demoRole]))
   );
+
+  // Auto-connect default User session on load so no manual token entry is required
+  connectSession(DEMO_TOKENS.user);
 
   // User actions (with offline queue fallback)
   async function sendUserEventAction(action) {

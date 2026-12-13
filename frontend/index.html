@@ -47,22 +47,14 @@
   </div>
 
   <main id="main-content" class="container" tabindex="-1">
-    <!-- Auth / Session Bar -->
-    <section class="card auth-bar" aria-label="Session authentication">
+    <!-- Session Role Switcher (Auto-Connected Local Demo) -->
+    <section class="card auth-bar" aria-label="Active role switcher">
       <div class="auth-row">
-        <div>
-          <label for="token-input" class="field-label">Access Token (Role-Based Auth)</label>
-          <div class="inline-group">
-            <input id="token-input" type="password" placeholder="Enter role token (or use local demo role)" autocomplete="off" />
-            <button id="btn-connect" class="btn btn-primary">Connect</button>
-            <button id="btn-disconnect" class="btn btn-secondary">Disconnect</button>
-          </div>
-        </div>
-        <div class="demo-role-buttons" aria-label="Local demo role shortcuts">
-          <span class="field-label">Local Demo Sessions:</span>
+        <div class="demo-role-buttons" aria-label="Active session role">
+          <span class="field-label">Active Mode (No manual token entry needed):</span>
           <div class="inline-group">
             <button class="btn btn-outline" data-demo-role="user">User Session</button>
-            <button class="btn btn-outline" data-demo-role="caregiver">Caregiver Session</button>
+            <button class="btn btn-outline" data-demo-role="caregiver">Caregiver / Family Session</button>
             <button class="btn btn-outline" data-demo-role="research">Research Session</button>
           </div>
         </div>
